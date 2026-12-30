@@ -1,0 +1,23 @@
+node_modules/
+venv/
+.venv/
+__pycache__/
+*.pyc
+study_library/
+temp_drive_pdfs/
+temp_drive_files/
+.env
+.env.*
+!.env.example
+# Local scratch, logs, and test scripts
+scratch/
+tmp/
+*.log
+test_*.py
+test_*.js
+scratch_*.py
+scratch_*.js
+local_*.py
+local_*.js
+*.local.*
+Irodov_Selected_Questions.pdf

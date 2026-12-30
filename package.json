@@ -1,0 +1,19 @@
+{
+  "name": "podha-resources-portal",
+  "version": "2.0.0",
+  "description": "ICSE PoDha Class 10 Study Resource Portal - Live Telegram Bot Catalog & Search Engine",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "sync": "python sync_library.py"
+  },
+  "keywords": [
+    "icse",
+    "class-10",
+    "telegram-bot",
+    "study-portal",
+    "pdf-viewer"
+  ],
+  "author": "PoDha Resources Team",
+  "license": "ISC"
+}
