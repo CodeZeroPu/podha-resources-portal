@@ -7,11 +7,14 @@
  *  - GET /api/files          : Live flattened list of all files uploaded via Telegram bot
  *  - GET /api/stream/:fileId : Secure streaming proxy for Telegram PDFs with CORS & Range support
  *  - GET /api/resolve/:fileId: Resolves Telegram file path & metadata with caching
- *  - GET /api/catalog        : Live hierarchical catalog from catalog.json
+ *  - GET /api/catalog        : Live hierarchical catalog from catalog.json (verified session required)
  *  - GET /api/stats          : Summary statistics (total files, folders, subjects)
- *  - GET /api/shorten-url    : Server-side ShrinkMe verification shortlink resolver
+ *  - GET /api/shorten-url    : Issues signed verification nonce cookie & ShrinkMe redirect URL (fails closed)
+ *  - POST /api/verify/complete : Validates signed nonce/token & issues 24h HttpOnly access session cookie
+ *  - GET /api/verify/status  : Checks whether current HttpOnly access session cookie is valid
+ *  - POST /api/verify/logout : Clears HttpOnly verification/session cookies
  *  - POST /api/files         : Ingest new files uploaded via Telegram bot in real-time
- *  - Static file serving     : index.html, verify.html, catalog.json, etc.
+ *  - Static file serving     : index.html (verified session required), verify.html, etc.
  */
 
 const http = require('http');
@@ -19,6 +22,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const url = require('url');
+const crypto = require('crypto');
 
 // Load local .env file if present (zero-dependency loader; production uses platform env vars)
 (function loadLocalEnv() {
@@ -80,26 +84,142 @@ function getEffectiveBaseUrl(req) {
   return '';
 }
 
-// Cache dynamically generated ShrinkMe link so we don't call ShrinkMe API on every request
-let cachedShrinkMeLink = { url: '', targetUrl: '', expiresAt: 0 };
-const SHRINKME_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+// Verification Handshake & Session Cookie Configuration
+const VERIFY_NONCE_COOKIE = 'podha_verify_nonce';
+const ACCESS_SESSION_COOKIE = 'podha_access';
+const VERIFY_NONCE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const ACCESS_SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const MIN_STATIC_VERIFY_DELAY_MS = Math.max(
+  0,
+  Number.isFinite(Number(process.env.VERIFICATION_MIN_DELAY_MS))
+    ? Number(process.env.VERIFICATION_MIN_DELAY_MS)
+    : 5000
+);
 
-function resolveVerificationShortUrl(returnUrl) {
-  return new Promise((resolve) => {
-    if (SHRINKME_SHORTENED_URL) {
-      return resolve(SHRINKME_SHORTENED_URL);
+const VERIFICATION_SECRET = (
+  (process.env.VERIFICATION_SECRET || '').trim() ||
+  (process.env.SESSION_SECRET || '').trim() ||
+  (TELEGRAM_BOT_TOKEN ? crypto.createHash('sha256').update(`podha-verify:${TELEGRAM_BOT_TOKEN}`).digest('hex') : '') ||
+  crypto.randomBytes(32).toString('hex')
+);
+
+const pendingVerificationNonces = new Map();
+
+function pruneExpiredNonces() {
+  const now = Date.now();
+  for (const [nonce, meta] of pendingVerificationNonces.entries()) {
+    if (!meta || meta.exp <= now) {
+      pendingVerificationNonces.delete(nonce);
     }
+  }
+}
+
+function signSignedPayload(payloadObj) {
+  const encoded = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', VERIFICATION_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifySignedPayload(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  const expected = crypto.createHmac('sha256', VERIFICATION_SECRET).update(encoded).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expected, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!payload || typeof payload !== 'object' || !payload.exp || payload.exp <= Date.now()) {
+      return null;
+    }
+    return payload;
+  } catch (_) {
+    return null;
+  }
+}
+
+function parseCookies(req) {
+  const header = req && req.headers && req.headers.cookie;
+  const result = {};
+  if (!header) return result;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch (_) {
+        result[key] = val;
+      }
+    }
+  }
+  return result;
+}
+
+function isSecureRequest(req) {
+  const protoHeader = (req && req.headers && req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  if (protoHeader === 'https') return true;
+  if (req && req.socket && req.socket.encrypted) return true;
+  if (BASE_URL && BASE_URL.toLowerCase().startsWith('https://')) return true;
+  return false;
+}
+
+function buildCookieHeader(name, value, { maxAgeSeconds = 0, secure = false } = {}) {
+  const attrs = [
+    `${name}=${encodeURIComponent(value)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`
+  ];
+  if (secure) attrs.push('Secure');
+  return attrs.join('; ');
+}
+
+function getVerifiedSession(req) {
+  const cookies = parseCookies(req);
+  const raw = cookies[ACCESS_SESSION_COOKIE];
+  const payload = verifySignedPayload(raw);
+  if (!payload || payload.type !== 'access_session') return null;
+  return payload;
+}
+
+function isValidExternalShrinkMeUrl(candidateUrl, ownOrigin) {
+  if (!candidateUrl || typeof candidateUrl !== 'string') return false;
+  let parsed;
+  try {
+    parsed = new URL(candidateUrl.trim());
+  } catch (_) {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  if (ownOrigin) {
+    try {
+      const own = new URL(ownOrigin);
+      if (parsed.hostname.toLowerCase() === own.hostname.toLowerCase()) return false;
+    } catch (_) {}
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isShrinkMeHost = /^(?:[a-z0-9-]+\.)*(?:shrinkme\.[a-z]{2,}|shrinke\.me)$/i.test(host);
+  if (!isShrinkMeHost) return false;
+  if (!parsed.pathname || parsed.pathname === '/' || parsed.pathname.toLowerCase().includes('verify.html')) {
+    return false;
+  }
+  return true;
+}
+
+function shortenWithShrinkMeApi(returnUrl) {
+  return new Promise((resolve) => {
     if (!SHRINKME_API_TOKEN || !returnUrl) {
       return resolve('');
     }
-    if (
-      cachedShrinkMeLink.url &&
-      cachedShrinkMeLink.targetUrl === returnUrl &&
-      cachedShrinkMeLink.expiresAt > Date.now()
-    ) {
-      return resolve(cachedShrinkMeLink.url);
-    }
-
     const endpoint = `https://shrinkme.io/api?api=${encodeURIComponent(SHRINKME_API_TOKEN)}&url=${encodeURIComponent(returnUrl)}`;
     https.get(endpoint, (apiRes) => {
       let body = '';
@@ -107,14 +227,7 @@ function resolveVerificationShortUrl(returnUrl) {
       apiRes.on('end', () => {
         try {
           const parsed = JSON.parse(body);
-          const shortUrl = parsed && parsed.status === 'success' ? (parsed.shortenedUrl || '') : '';
-          if (shortUrl) {
-            cachedShrinkMeLink = {
-              url: shortUrl,
-              targetUrl: returnUrl,
-              expiresAt: Date.now() + SHRINKME_CACHE_TTL_MS
-            };
-          }
+          const shortUrl = parsed && parsed.status === 'success' ? (parsed.shortenedUrl || '').trim() : '';
           resolve(shortUrl);
         } catch (err) {
           console.warn('[ShrinkMe] Failed to parse API response:', err.message);
@@ -443,7 +556,7 @@ const server = http.createServer((req, res) => {
       config: {
         telegramBotConfigured: Boolean(TELEGRAM_BOT_TOKEN),
         telegramChannelConfigured: Boolean(TELEGRAM_CHANNEL_ID),
-        shrinkmeConfigured: Boolean(SHRINKME_API_TOKEN || SHRINKME_SHORTENED_URL),
+        shrinkmeConfigured: Boolean(SHRINKME_API_TOKEN || isValidExternalShrinkMeUrl(SHRINKME_SHORTENED_URL, BASE_URL)),
         baseUrlConfigured: Boolean(BASE_URL)
       }
     }));
@@ -461,8 +574,131 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/stream/:fileId (Live Telegram PDF Proxy) ---
+  // --- API: GET /api/verify/status (Checks HttpOnly signed session cookie) ---
+  if (pathname === '/api/verify/status' && req.method === 'GET') {
+    const session = getVerifiedSession(req);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    if (session) {
+      res.end(JSON.stringify({
+        verified: true,
+        verifiedAt: session.iat,
+        expiresAt: session.exp
+      }));
+    } else {
+      res.end(JSON.stringify({ verified: false }));
+    }
+    return;
+  }
+
+  // --- API: POST /api/verify/complete (Validates server-issued nonce/token & grants 24h HttpOnly session) ---
+  if (pathname === '/api/verify/complete' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => {
+      body += chunk;
+      if (body.length > 16 * 1024) req.destroy();
+    });
+    req.on('end', () => {
+      pruneExpiredNonces();
+      let parsedBody = {};
+      try {
+        parsedBody = body ? JSON.parse(body) : {};
+      } catch (_) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ verified: false, error: 'INVALID_PAYLOAD', message: 'Invalid JSON payload.' }));
+        return;
+      }
+
+      const cookies = parseCookies(req);
+      const noncePayload = verifySignedPayload(cookies[VERIFY_NONCE_COOKIE]);
+      if (!noncePayload || noncePayload.type !== 'verify_nonce' || !noncePayload.nonce) {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({
+          verified: false,
+          error: 'MISSING_OR_INVALID_NONCE',
+          message: 'No active verification handshake was found. Please click Start Verification and complete the ShrinkMe redirect.'
+        }));
+        return;
+      }
+
+      const record = pendingVerificationNonces.get(noncePayload.nonce);
+      if (!record || record.exp <= Date.now()) {
+        pendingVerificationNonces.delete(noncePayload.nonce);
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({
+          verified: false,
+          error: 'NONCE_EXPIRED_OR_USED',
+          message: 'This verification request has expired or was already used. Please start verification again.'
+        }));
+        return;
+      }
+
+      const vtoken = typeof parsedBody.vtoken === 'string' ? parsedBody.vtoken.trim() : '';
+      if (record.requiresUrlToken || vtoken) {
+        const returnPayload = verifySignedPayload(vtoken);
+        if (!returnPayload || returnPayload.type !== 'verify_return' || returnPayload.nonce !== noncePayload.nonce) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({
+            verified: false,
+            error: 'INVALID_RETURN_TOKEN',
+            message: 'Verification return token is missing or invalid. Complete the ShrinkMe redirect to unlock access.'
+          }));
+          return;
+        }
+      } else {
+        const elapsedMs = Date.now() - record.issuedAt;
+        if (elapsedMs < MIN_STATIC_VERIFY_DELAY_MS) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({
+            verified: false,
+            error: 'VERIFICATION_INCOMPLETE',
+            message: 'Verification was not completed. Please finish the external ShrinkMe redirect before returning.'
+          }));
+          return;
+        }
+      }
+
+      // Consume one-time nonce and issue 24h HttpOnly signed access session cookie
+      pendingVerificationNonces.delete(noncePayload.nonce);
+      const now = Date.now();
+      const expiresAt = now + ACCESS_SESSION_TTL_MS;
+      const accessToken = signSignedPayload({ type: 'access_session', iat: now, exp: expiresAt });
+      const secure = isSecureRequest(req);
+
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Set-Cookie': [
+          buildCookieHeader(VERIFY_NONCE_COOKIE, '', { maxAgeSeconds: 0, secure }),
+          buildCookieHeader(ACCESS_SESSION_COOKIE, accessToken, { maxAgeSeconds: ACCESS_SESSION_TTL_MS / 1000, secure })
+        ]
+      });
+      res.end(JSON.stringify({ verified: true, verifiedAt: now, expiresAt }));
+    });
+    return;
+  }
+
+  // --- API: POST /api/verify/logout (Clears HttpOnly access session cookie) ---
+  if (pathname === '/api/verify/logout' && req.method === 'POST') {
+    const secure = isSecureRequest(req);
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Set-Cookie': [
+        buildCookieHeader(ACCESS_SESSION_COOKIE, '', { maxAgeSeconds: 0, secure }),
+        buildCookieHeader(VERIFY_NONCE_COOKIE, '', { maxAgeSeconds: 0, secure })
+      ]
+    });
+    res.end(JSON.stringify({ success: true }));
+    return;
+  }
+
+  // --- API: GET /api/stream/:fileId (Live Telegram PDF Proxy - Verified Session Required) ---
   if (pathname.startsWith('/api/stream') && req.method === 'GET') {
+    if (!getVerifiedSession(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to stream study PDFs.' }));
+      return;
+    }
     let fileId = reqUrl.searchParams.get('fileId');
     if (!fileId && pathname.startsWith('/api/stream/')) {
       fileId = decodeURIComponent(pathname.replace('/api/stream/', '').trim());
@@ -515,8 +751,13 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/resolve/:fileId (Metadata & Path Resolver) ---
+  // --- API: GET /api/resolve/:fileId (Metadata & Path Resolver - Verified Session Required) ---
   if (pathname.startsWith('/api/resolve') && req.method === 'GET') {
+    if (!getVerifiedSession(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ ok: false, error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to resolve study PDFs.' }));
+      return;
+    }
     let fileId = reqUrl.searchParams.get('fileId');
     if (!fileId && pathname.startsWith('/api/resolve/')) {
       fileId = decodeURIComponent(pathname.replace('/api/resolve/', '').trim());
@@ -570,8 +811,13 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/files ---
+  // --- API: GET /api/files (Verified Session Required) ---
   if (pathname === '/api/files' && req.method === 'GET') {
+    if (!getVerifiedSession(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to view study files.' }));
+      return;
+    }
     const catalog = readCatalog();
     const files = flattenCatalog(catalog);
     
@@ -593,8 +839,13 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/catalog ---
+  // --- API: GET /api/catalog (Verified Session Required) ---
   if (pathname === '/api/catalog' && req.method === 'GET') {
+    if (!getVerifiedSession(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to view the catalog.' }));
+      return;
+    }
     const catalog = readCatalog();
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(catalog));
@@ -618,20 +869,79 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/shorten-url (ShrinkMe Verification Link Info - token never exposed) ---
+  // --- API: GET /api/shorten-url (Issues signed verification nonce & external ShrinkMe URL; fails closed) ---
   if (pathname === '/api/shorten-url' && req.method === 'GET') {
     const origin = getEffectiveBaseUrl(req);
-    const verificationReturnUrl = origin ? `${origin}/verify.html?verified=true` : '/verify.html?verified=true';
-    resolveVerificationShortUrl(verificationReturnUrl).then((shortenedUrl) => {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    const hasStaticShrinkMe = isValidExternalShrinkMeUrl(SHRINKME_SHORTENED_URL, origin);
+    const hasShrinkMeApi = Boolean(SHRINKME_API_TOKEN && origin);
+
+    if (!hasShrinkMeApi && !hasStaticShrinkMe) {
+      res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({
+        success: false,
+        error: 'VERIFICATION_UNAVAILABLE',
+        message: 'Verification shortener is not configured on the server. Configure SHRINKME_API_TOKEN or a valid external SHRINKME_SHORTENED_URL.'
+      }));
+      return;
+    }
+
+    pruneExpiredNonces();
+    const nonce = crypto.randomBytes(16).toString('hex');
+    const issuedAt = Date.now();
+    const exp = issuedAt + VERIFY_NONCE_TTL_MS;
+    const secure = isSecureRequest(req);
+
+    const finishWithShortUrl = (shortenedUrl, requiresUrlToken) => {
+      if (!isValidExternalShrinkMeUrl(shortenedUrl, origin)) {
+        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({
+          success: false,
+          error: 'INVALID_SHORTENER_URL',
+          message: 'ShrinkMe did not return a valid external verification URL. Please try again shortly.'
+        }));
+        return;
+      }
+
+      pendingVerificationNonces.set(nonce, { issuedAt, exp, requiresUrlToken });
+      const nonceCookieVal = signSignedPayload({ type: 'verify_nonce', nonce, iat: issuedAt, exp, requiresUrlToken });
+
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Set-Cookie': buildCookieHeader(VERIFY_NONCE_COOKIE, nonceCookieVal, {
+          maxAgeSeconds: VERIFY_NONCE_TTL_MS / 1000,
+          secure
+        })
+      });
       res.end(JSON.stringify({
         success: true,
-        baseUrl: origin,
-        verificationReturnUrl,
-        shortenedUrl: shortenedUrl || verificationReturnUrl,
-        isShortened: Boolean(shortenedUrl)
+        shortenedUrl,
+        isShortened: true,
+        mode: requiresUrlToken ? 'signed-api' : 'static-shortlink',
+        expiresAt: exp
       }));
-    });
+    };
+
+    if (hasShrinkMeApi) {
+      const returnToken = signSignedPayload({ type: 'verify_return', nonce, iat: issuedAt, exp });
+      const verificationReturnUrl = `${origin}/verify.html?verified=true&vtoken=${encodeURIComponent(returnToken)}`;
+      shortenWithShrinkMeApi(verificationReturnUrl).then((apiShortUrl) => {
+        if (isValidExternalShrinkMeUrl(apiShortUrl, origin)) {
+          finishWithShortUrl(apiShortUrl, true);
+        } else if (hasStaticShrinkMe) {
+          finishWithShortUrl(SHRINKME_SHORTENED_URL, false);
+        } else {
+          res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({
+            success: false,
+            error: 'SHORTENER_UPSTREAM_ERROR',
+            message: 'Unable to generate ShrinkMe verification link right now. Please retry in a moment.'
+          }));
+        }
+      });
+    } else {
+      finishWithShortUrl(SHRINKME_SHORTENED_URL, false);
+    }
     return;
   }
 
@@ -661,6 +971,19 @@ const server = http.createServer((req, res) => {
 
   // --- STATIC FILE SERVING ---
   const requestedPath = pathname === '/' ? '/index.html' : pathname;
+
+  // Server-side verification enforcement for the portal & catalog JSON
+  if (requestedPath === '/index.html' && !getVerifiedSession(req)) {
+    res.writeHead(302, { 'Location': '/verify.html', 'Cache-Control': 'no-store' });
+    res.end();
+    return;
+  }
+  if (requestedPath === '/catalog.json' && !getVerifiedSession(req)) {
+    res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to access catalog data.' }));
+    return;
+  }
+
   let filePath = path.resolve(__dirname, '.' + requestedPath);
 
   // Block path traversal, hidden files/directories (.env, .git, etc.), and backend/script files
@@ -706,4 +1029,16 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, flattenCatalog, readCatalog, findInCatalog, resolveTelegramFilePath, deriveTelegramChannelLink, BASE_URL };
+module.exports = {
+  server,
+  flattenCatalog,
+  readCatalog,
+  findInCatalog,
+  resolveTelegramFilePath,
+  deriveTelegramChannelLink,
+  isValidExternalShrinkMeUrl,
+  signSignedPayload,
+  verifySignedPayload,
+  getVerifiedSession,
+  BASE_URL
+};

@@ -1183,27 +1183,56 @@
     }
 
     // ========================================================
-    // 4. SECURITY BOUNCER (24H LocalStorage Verification Guard)
+    // 4. SECURITY BOUNCER (Server HttpOnly Session + Countdown)
     // ========================================================
-    function checkSession() {
-      const expiry = localStorage.getItem(STORAGE_KEYS.EXPIRY);
-      if (!expiry || Date.now() > Number(expiry)) {
-        window.location.replace('verify.html');
-        return false;
+    let SERVER_SESSION_EXPIRY = null;
+
+    function bounceToVerification() {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.EXPIRY);
+      } catch (_) {}
+      window.location.replace('verify.html');
+    }
+
+    async function verifyServerSession() {
+      if (!API_BASE) {
+        const expiry = localStorage.getItem(STORAGE_KEYS.EXPIRY);
+        if (!expiry || Date.now() > Number(expiry)) {
+          bounceToVerification();
+          return false;
+        }
+        SERVER_SESSION_EXPIRY = Number(expiry);
+        return true;
       }
-      return true;
+
+      try {
+        const res = await fetch(`${API_BASE}/api/verify/status`, {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store'
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.verified === true && data.expiresAt) {
+          SERVER_SESSION_EXPIRY = Number(data.expiresAt);
+          localStorage.setItem(STORAGE_KEYS.EXPIRY, String(data.expiresAt));
+          return true;
+        }
+      } catch (_) {}
+
+      bounceToVerification();
+      return false;
     }
 
     function updateSessionTimer() {
-      const expiry = localStorage.getItem(STORAGE_KEYS.EXPIRY);
+      const expiry = SERVER_SESSION_EXPIRY || Number(localStorage.getItem(STORAGE_KEYS.EXPIRY) || 0);
       if (!expiry) {
-        window.location.replace('verify.html');
+        bounceToVerification();
         return;
       }
 
-      const remainingMs = Number(expiry) - Date.now();
+      const remainingMs = expiry - Date.now();
       if (remainingMs <= 0) {
-        window.location.replace('verify.html');
+        bounceToVerification();
         return;
       }
 
@@ -1215,9 +1244,20 @@
       if (badgeText) badgeText.innerText = `${hours}h ${minutes}m left`;
     }
 
-    function lockSession() {
-      localStorage.removeItem(STORAGE_KEYS.EXPIRY);
-      window.location.href = 'verify.html';
+    async function lockSession() {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.EXPIRY);
+      } catch (_) {}
+      if (API_BASE) {
+        try {
+          await fetch(`${API_BASE}/api/verify/logout`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            cache: 'no-store'
+          });
+        } catch (_) {}
+      }
+      window.location.replace('verify.html');
     }
 
     function switchTab(tab) {
@@ -1488,7 +1528,11 @@
 
         if (API_BASE) {
           try {
-            const res = await fetch(`${API_BASE}/api/files`);
+            const res = await fetch(`${API_BASE}/api/files`, { credentials: 'same-origin' });
+            if (res.status === 401) {
+              bounceToVerification();
+              return;
+            }
             if (res.ok) {
               const data = await res.json();
               if (Array.isArray(data) && data.length > 0) {
@@ -1501,7 +1545,11 @@
         }
 
         if (!filesData) {
-          const catRes = await fetch('catalog.json');
+          const catRes = await fetch('catalog.json', { credentials: 'same-origin' });
+          if (catRes.status === 401) {
+            bounceToVerification();
+            return;
+          }
           if (!catRes.ok) throw new Error(`HTTP ${catRes.status} reading catalog.json`);
           const rawCatalog = await catRes.json();
           filesData = parseCatalogTree(rawCatalog);
@@ -2121,7 +2169,13 @@
 
         if (API_BASE) {
           try {
-            const resolveRes = await fetch(`${API_BASE}/api/resolve/${encodeURIComponent(fileId)}`);
+            const resolveRes = await fetch(`${API_BASE}/api/resolve/${encodeURIComponent(fileId)}`, {
+              credentials: 'same-origin'
+            });
+            if (resolveRes.status === 401) {
+              bounceToVerification();
+              return;
+            }
             const data = await resolveRes.json().catch(() => ({}));
 
             if (data && data.telegramLink) {
@@ -2151,6 +2205,7 @@
 
         const loadingTask = pdfjsLib.getDocument({
           url: streamUrl,
+          withCredentials: true,
           cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
           cMapPacked: true,
           disableAutoFetch: false,
@@ -2359,7 +2414,7 @@
     // ========================================================
     // 12. INITIALIZATION & KEYBOARD SHORTCUTS
     // ========================================================
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
       // Restore saved Light/Glass mode
       const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME) || 'glass';
       applySurfaceTheme(savedTheme);
@@ -2371,8 +2426,9 @@
       // Load saved bookmarks & recent files
       loadSavedLibraryState();
 
-      // Enforce 24h verification session & bootstrap live catalog
-      if (checkSession()) {
+      // Enforce server-verified 24h session & bootstrap live catalog
+      const isVerified = await verifyServerSession();
+      if (isVerified) {
         updateSessionTimer();
         setInterval(updateSessionTimer, 30000);
         loadPublicConfig();

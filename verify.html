@@ -297,6 +297,17 @@
         </span>
       </div>
 
+      <!-- Error / Status Alert Banner (Hidden by default) -->
+      <div id="verifyAlertBanner" role="alert" class="hidden rounded-2xl border border-rose-200/90 bg-rose-50/90 px-4 py-3 text-xs text-rose-800 leading-relaxed flex items-start gap-2.5">
+        <svg class="w-4 h-4 text-rose-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+        </svg>
+        <div class="space-y-0.5">
+          <div id="verifyAlertTitle" class="font-bold text-rose-900">Verification Unavailable</div>
+          <p id="verifyAlertMessage" class="text-rose-700"></p>
+        </div>
+      </div>
+
       <!-- Action Buttons -->
       <div class="space-y-3">
         <button
@@ -464,22 +475,122 @@
       ? window.location.origin
       : '';
 
-    let resolvedVerificationUrl = null;
+    function isValidExternalShrinkMeUrl(rawUrl) {
+      if (!rawUrl || typeof rawUrl !== 'string') return false;
+      let parsed;
+      try {
+        parsed = new URL(rawUrl.trim());
+      } catch (_) {
+        return false;
+      }
+      if (parsed.protocol !== 'https:') return false;
+      if (window.location.origin && parsed.origin === window.location.origin) return false;
+      const host = parsed.hostname.toLowerCase();
+      if (!/^(?:[a-z0-9-]+\.)*(?:shrinkme\.[a-z]{2,}|shrinke\.me)$/i.test(host)) return false;
+      const lowerFull = parsed.href.toLowerCase();
+      if (parsed.pathname === '/' || lowerFull.includes('verify.html') || lowerFull.includes('verified=true')) {
+        return false;
+      }
+      return true;
+    }
+
+    function showVerifyAlert(title, message) {
+      const banner = document.getElementById('verifyAlertBanner');
+      const titleEl = document.getElementById('verifyAlertTitle');
+      const msgEl = document.getElementById('verifyAlertMessage');
+      if (titleEl) titleEl.innerText = title || 'Verification Error';
+      if (msgEl) msgEl.innerText = message || 'Unable to start verification right now. Please try again.';
+      if (banner) banner.classList.remove('hidden');
+    }
+
+    function hideVerifyAlert() {
+      const banner = document.getElementById('verifyAlertBanner');
+      if (banner) banner.classList.add('hidden');
+    }
+
+    function resetVerifyButton() {
+      const btnText = document.getElementById('btnText');
+      const arrowIcon = document.getElementById('arrowIcon');
+      const spinnerIcon = document.getElementById('spinnerIcon');
+      const verifyBtn = document.getElementById('verifyBtn');
+      if (btnText) btnText.innerText = 'Start Verification';
+      if (arrowIcon) arrowIcon.classList.remove('hidden');
+      if (spinnerIcon) spinnerIcon.classList.add('hidden');
+      if (verifyBtn) {
+        verifyBtn.disabled = false;
+        verifyBtn.classList.remove('opacity-90', 'cursor-not-allowed');
+      }
+    }
+
+    function setVerifyButtonLoading(label) {
+      const btnText = document.getElementById('btnText');
+      const arrowIcon = document.getElementById('arrowIcon');
+      const spinnerIcon = document.getElementById('spinnerIcon');
+      const verifyBtn = document.getElementById('verifyBtn');
+      if (btnText) btnText.innerText = label;
+      if (arrowIcon) arrowIcon.classList.add('hidden');
+      if (spinnerIcon) spinnerIcon.classList.remove('hidden');
+      if (verifyBtn) {
+        verifyBtn.disabled = true;
+        verifyBtn.classList.add('opacity-90', 'cursor-not-allowed');
+      }
+    }
 
     // ========================================================
-    // INCOMING VERIFICATION HANDLER (?verified=true callback)
+    // SERVER-VALIDATED VERIFICATION COMPLETION (?verified=true)
     // ========================================================
-    (function handleVerifiedReturn() {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('verified') === 'true') {
-        const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
-        const now = Date.now();
-        localStorage.setItem(STORAGE_KEYS.EXPIRY, String(now + TWENTY_FOUR_HOURS_MS));
-        localStorage.setItem(STORAGE_KEYS.VERIFIED_AT, String(now));
-        window.history.replaceState({}, document.title, window.location.pathname);
-        window.location.replace('index.html');
+    async function completeVerificationCallback(vtoken) {
+      // Remove query parameters from address bar immediately
+      window.history.replaceState({}, document.title, window.location.pathname);
+
+      if (!API_BASE) {
+        localStorage.removeItem(STORAGE_KEYS.EXPIRY);
+        showVerifyAlert('Server Required', 'Verification must be completed on the hosted portal server.');
+        return;
       }
-    })();
+
+      hideVerifyAlert();
+      setVerifyButtonLoading('Confirming Verification...');
+
+      try {
+        const res = await fetch(`${API_BASE}/api/verify/complete`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ vtoken: vtoken || '' })
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (res.ok && data && data.verified === true && data.expiresAt) {
+          localStorage.setItem(STORAGE_KEYS.EXPIRY, String(data.expiresAt));
+          localStorage.setItem(STORAGE_KEYS.VERIFIED_AT, String(data.verifiedAt || Date.now()));
+          setActiveStep(3);
+          setVerifyButtonLoading('Verified! Entering Resource Vault...');
+          setTimeout(() => {
+            window.location.replace('index.html');
+          }, 350);
+          return;
+        }
+
+        // Server rejected verification (e.g., manual ?verified=true, missing/expired nonce, invalid vtoken)
+        localStorage.removeItem(STORAGE_KEYS.EXPIRY);
+        setActiveStep(1);
+        resetVerifyButton();
+        showVerifyAlert(
+          'Verification Not Confirmed',
+          (data && data.message) || 'Please click Start Verification and complete the ShrinkMe redirect to unlock 24-hour access.'
+        );
+      } catch (_) {
+        localStorage.removeItem(STORAGE_KEYS.EXPIRY);
+        setActiveStep(1);
+        resetVerifyButton();
+        showVerifyAlert(
+          'Verification Check Failed',
+          'Could not reach the portal server to confirm verification. Please try again.'
+        );
+      }
+    }
 
     // ========================================================
     // LIGHT / GLASS THEME TOGGLE
@@ -555,25 +666,28 @@
     }
 
     // ========================================================
-    // SERVER-SIDE VERIFICATION URL RESOLUTION (NO CLIENT SECRETS)
+    // SERVER-SIDE VERIFICATION URL RESOLUTION (FAIL-CLOSED)
     // ========================================================
-    async function fetchVerificationTargetUrl() {
-      if (!API_BASE) return 'verify.html?verified=true';
-      try {
-        const res = await fetch(`${API_BASE}/api/shorten-url`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.shortenedUrl) {
-            return data.shortenedUrl;
-          }
-          if (data && data.verificationReturnUrl) {
-            return data.verificationReturnUrl;
-          }
-        }
-      } catch (err) {
-        console.info('Shorten endpoint unreachable; using relative verification return path.');
+    async function requestExternalShrinkMeUrl() {
+      if (!API_BASE) {
+        throw new Error('Verification requires the live portal backend server.');
       }
-      return 'verify.html?verified=true';
+      const res = await fetch(`${API_BASE}/api/shorten-url`, {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data || data.success !== true || data.isShortened !== true) {
+        throw new Error(
+          (data && data.message) ||
+          'Verification link service is currently unavailable. Please try again later.'
+        );
+      }
+      if (!isValidExternalShrinkMeUrl(data.shortenedUrl)) {
+        throw new Error('Server did not return a valid external ShrinkMe verification URL.');
+      }
+      return data.shortenedUrl;
     }
 
     // ========================================================
@@ -625,30 +739,29 @@
     }
 
     // ========================================================
-    // VERIFY BUTTON HANDLER
+    // VERIFY BUTTON HANDLER (EXTERNAL SHRINKME REDIRECT ONLY)
     // ========================================================
     let isVerifying = false;
     async function handleVerify() {
       if (isVerifying) return;
       isVerifying = true;
-      setActiveStep(2);
+      hideVerifyAlert();
+      setVerifyButtonLoading('Preparing ShrinkMe Link...');
 
-      const btnText = document.getElementById('btnText');
-      const arrowIcon = document.getElementById('arrowIcon');
-      const spinnerIcon = document.getElementById('spinnerIcon');
-      const verifyBtn = document.getElementById('verifyBtn');
-
-      btnText.innerText = 'Preparing Verification Link...';
-      arrowIcon.classList.add('hidden');
-      spinnerIcon.classList.remove('hidden');
-      verifyBtn.classList.add('opacity-90', 'cursor-not-allowed');
-
-      const targetUrl = resolvedVerificationUrl || await fetchVerificationTargetUrl();
-
-      btnText.innerText = 'Redirecting to Verification...';
-      setTimeout(() => {
-        window.location.href = targetUrl;
-      }, 450);
+      try {
+        const externalShrinkMeUrl = await requestExternalShrinkMeUrl();
+        setVerifyButtonLoading('Redirecting to ShrinkMe...');
+        // Never set podha_resources_expiry or grant verified state before external redirect
+        window.location.assign(externalShrinkMeUrl);
+      } catch (err) {
+        isVerifying = false;
+        setActiveStep(1);
+        resetVerifyButton();
+        showVerifyAlert(
+          'Unable to Start Verification',
+          (err && err.message) || 'Could not obtain a valid ShrinkMe verification link. Access has not been granted.'
+        );
+      }
     }
 
     // ========================================================
@@ -697,13 +810,7 @@
       const inlineFrame = document.getElementById('inlineTutorialFrame');
       if (inlineFrame) inlineFrame.src = getTutorialEmbedUrl();
 
-      // Pre-resolve verification URL from server
-      fetchVerificationTargetUrl().then(url => {
-        resolvedVerificationUrl = url;
-      });
-
       // Format last verified date if available
-      const expiry = localStorage.getItem(STORAGE_KEYS.EXPIRY);
       const verifiedAt = localStorage.getItem(STORAGE_KEYS.VERIFIED_AT);
       const lastVerifiedText = document.getElementById('lastVerifiedText');
 
@@ -718,22 +825,35 @@
         });
       }
 
-      // Auto-redirect if active session already exists
-      if (expiry && Date.now() < Number(expiry)) {
-        setActiveStep(3);
-        const btnText = document.getElementById('btnText');
-        const arrowIcon = document.getElementById('arrowIcon');
-        const spinnerIcon = document.getElementById('spinnerIcon');
-        const verifyBtn = document.getElementById('verifyBtn');
-
-        btnText.innerText = 'Active Session Found! Entering...';
-        arrowIcon.classList.add('hidden');
-        spinnerIcon.classList.remove('hidden');
-        verifyBtn.classList.add('opacity-90', 'cursor-not-allowed');
-
-        setTimeout(() => {
-          window.location.href = 'index.html';
-        }, 700);
+      // If returning from ShrinkMe with ?verified=true, validate cryptographically with server
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('verified') === 'true') {
+        await completeVerificationCallback(params.get('vtoken') || '');
+      } else if (API_BASE) {
+        // Otherwise check server HttpOnly session status (never trust localStorage alone)
+        try {
+          const statusRes = await fetch(`${API_BASE}/api/verify/status`, {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store'
+          });
+          const statusData = await statusRes.json().catch(() => ({}));
+          if (statusRes.ok && statusData && statusData.verified === true && statusData.expiresAt) {
+            localStorage.setItem(STORAGE_KEYS.EXPIRY, String(statusData.expiresAt));
+            if (statusData.verifiedAt) {
+              localStorage.setItem(STORAGE_KEYS.VERIFIED_AT, String(statusData.verifiedAt));
+            }
+            setActiveStep(3);
+            setVerifyButtonLoading('Active Session Found! Entering...');
+            setTimeout(() => {
+              window.location.replace('index.html');
+            }, 400);
+          } else {
+            localStorage.removeItem(STORAGE_KEYS.EXPIRY);
+          }
+        } catch (_) {
+          // Server unreachable; remain on verification page without unlocking
+        }
       }
 
       // Keyboard shortcut: Esc closes tutorial modal
