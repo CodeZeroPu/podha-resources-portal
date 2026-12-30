@@ -539,7 +539,7 @@
     // ========================================================
     // SERVER-VALIDATED VERIFICATION COMPLETION (?verified=true)
     // ========================================================
-    async function completeVerificationCallback(vtoken) {
+    async function completeVerificationCallback(vtoken, hasRetried = false) {
       // Remove query parameters from address bar immediately
       window.history.replaceState({}, document.title, window.location.pathname);
 
@@ -573,12 +573,29 @@
           return;
         }
 
-        // Server rejected verification (e.g., manual ?verified=true, missing/expired nonce, invalid vtoken)
+        // Static shortlink fast-return grace retry (never applies to missing nonce or strict API vtoken rejections)
+        if (
+          !hasRetried &&
+          res.status === 403 &&
+          data &&
+          data.error === 'VERIFICATION_INCOMPLETE' &&
+          typeof data.retryAfterMs === 'number' &&
+          data.retryAfterMs > 0 &&
+          data.retryAfterMs <= 5000
+        ) {
+          setVerifyButtonLoading('Finalizing Verification...');
+          setTimeout(() => {
+            completeVerificationCallback(vtoken, true);
+          }, data.retryAfterMs + 100);
+          return;
+        }
+
+        // Server rejected verification (e.g., manual ?verified=true, missing/expired nonce, invalid vtoken, or rate limit)
         localStorage.removeItem(STORAGE_KEYS.EXPIRY);
         setActiveStep(1);
         resetVerifyButton();
         showVerifyAlert(
-          'Verification Not Confirmed',
+          res.status === 429 ? 'Too Many Attempts' : 'Verification Not Confirmed',
           (data && data.message) || 'Please click Start Verification and complete the ShrinkMe redirect to unlock 24-hour access.'
         );
       } catch (_) {

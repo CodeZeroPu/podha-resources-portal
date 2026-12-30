@@ -2177,6 +2177,16 @@
               return;
             }
             const data = await resolveRes.json().catch(() => ({}));
+            if (resolveRes.status === 429) {
+              showFallbackViewer(
+                fileId,
+                title,
+                folder,
+                new Error((data && data.message) || 'Too many document requests. Please wait a moment before trying again.'),
+                resolvedTelegramLink
+              );
+              return;
+            }
 
             if (data && data.telegramLink) {
               resolvedTelegramLink = data.telegramLink;

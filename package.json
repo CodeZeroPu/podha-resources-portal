@@ -5,7 +5,11 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "check": "node --check server.js",
     "sync": "python sync_library.py"
+  },
+  "engines": {
+    "node": ">=18.0.0"
   },
   "keywords": [
     "icse",

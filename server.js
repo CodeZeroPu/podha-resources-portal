@@ -84,17 +84,267 @@ function getEffectiveBaseUrl(req) {
   return '';
 }
 
+// Reverse Proxy Trust (matches Express `trust proxy = 1` for Render / reverse proxies)
+const TRUST_PROXY_HOPS = Math.max(
+  0,
+  Number.isFinite(Number(process.env.TRUST_PROXY_HOPS))
+    ? Math.floor(Number(process.env.TRUST_PROXY_HOPS))
+    : 1
+);
+
 // Verification Handshake & Session Cookie Configuration
 const VERIFY_NONCE_COOKIE = 'podha_verify_nonce';
 const ACCESS_SESSION_COOKIE = 'podha_access';
 const VERIFY_NONCE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const ACCESS_SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+// Static shortlink mode delay: keeps fast legitimate users unlocked while blocking instant script bypasses
+// (API vtoken mode always enforces cryptographic signed vtoken strictly regardless of delay)
 const MIN_STATIC_VERIFY_DELAY_MS = Math.max(
   0,
   Number.isFinite(Number(process.env.VERIFICATION_MIN_DELAY_MS))
     ? Number(process.env.VERIFICATION_MIN_DELAY_MS)
-    : 5000
+    : 2000
 );
+
+// ============================================================================
+// ZERO-DEPENDENCY IN-MEMORY RATE LIMITER (Per-IP Sliding Window + Bounded Map)
+// ============================================================================
+const RATE_LIMIT_BUCKETS = new Map();
+const MAX_RATE_LIMIT_ENTRIES = 10000;
+
+const RATE_LIMIT_POLICIES = {
+  shorten: {
+    key: 'shorten',
+    windowMs: 15 * 60 * 1000,
+    max: Math.max(1, Number(process.env.RATE_LIMIT_SHORTEN_MAX) || 15),
+    message: 'Too many verification link requests. Please wait a few minutes before retrying.'
+  },
+  verifyWrite: {
+    key: 'verify-write',
+    windowMs: 15 * 60 * 1000,
+    max: Math.max(1, Number(process.env.RATE_LIMIT_VERIFY_MAX) || 20),
+    message: 'Too many verification attempts. Please wait a few minutes before retrying.'
+  },
+  verifyStatus: {
+    key: 'verify-status',
+    windowMs: 15 * 60 * 1000,
+    max: Math.max(1, Number(process.env.RATE_LIMIT_VERIFY_STATUS_MAX) || 60),
+    message: 'Too many session status checks. Please slow down.'
+  },
+  stream: {
+    key: 'stream',
+    windowMs: 5 * 60 * 1000,
+    max: Math.max(1, Number(process.env.RATE_LIMIT_STREAM_MAX) || 45),
+    message: 'Too many PDF stream requests. Please wait a moment before loading more pages.'
+  },
+  resolve: {
+    key: 'resolve',
+    windowMs: 5 * 60 * 1000,
+    max: Math.max(1, Number(process.env.RATE_LIMIT_RESOLVE_MAX) || 60),
+    message: 'Too many document lookup requests. Please wait a moment and try again.'
+  },
+  ingest: {
+    key: 'ingest',
+    windowMs: 15 * 60 * 1000,
+    max: Math.max(1, Number(process.env.RATE_LIMIT_INGEST_MAX) || 30),
+    message: 'Too many file ingest requests.'
+  }
+};
+
+function getClientIp(req) {
+  if (TRUST_PROXY_HOPS > 0 && req && req.headers && typeof req.headers['x-forwarded-for'] === 'string') {
+    const parts = req.headers['x-forwarded-for']
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      // Pick the IP appended by our trusted reverse proxy hop (prevents client XFF spoofing)
+      const idx = Math.max(0, parts.length - TRUST_PROXY_HOPS);
+      return parts[idx];
+    }
+  }
+  return (req && req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function pruneRateLimitBuckets(now) {
+  for (const [k, entry] of RATE_LIMIT_BUCKETS.entries()) {
+    if (!entry || entry.resetAt <= now) {
+      RATE_LIMIT_BUCKETS.delete(k);
+    }
+  }
+  if (RATE_LIMIT_BUCKETS.size > MAX_RATE_LIMIT_ENTRIES) {
+    const overflow = RATE_LIMIT_BUCKETS.size - MAX_RATE_LIMIT_ENTRIES;
+    let removed = 0;
+    for (const k of RATE_LIMIT_BUCKETS.keys()) {
+      RATE_LIMIT_BUCKETS.delete(k);
+      removed++;
+      if (removed >= overflow) break;
+    }
+  }
+}
+
+function applyRateLimit(req, res, policy) {
+  if (!policy) return true;
+  const now = Date.now();
+  if (RATE_LIMIT_BUCKETS.size > 500) {
+    pruneRateLimitBuckets(now);
+  }
+
+  const clientIp = getClientIp(req);
+  const bucketKey = `${policy.key}:${clientIp}`;
+  let entry = RATE_LIMIT_BUCKETS.get(bucketKey);
+
+  if (!entry || entry.resetAt <= now) {
+    entry = { count: 0, resetAt: now + policy.windowMs };
+    RATE_LIMIT_BUCKETS.set(bucketKey, entry);
+  }
+
+  entry.count += 1;
+  const remaining = Math.max(0, policy.max - entry.count);
+  const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+
+  res.setHeader('RateLimit-Limit', String(policy.max));
+  res.setHeader('RateLimit-Remaining', String(remaining));
+  res.setHeader('RateLimit-Reset', String(retryAfterSeconds));
+
+  if (entry.count > policy.max) {
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    res.writeHead(429, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    });
+    res.end(JSON.stringify({
+      ok: false,
+      success: false,
+      error: 'RATE_LIMITED',
+      message: policy.message,
+      retryAfterSeconds
+    }));
+    return false;
+  }
+  return true;
+}
+
+function sanitizeErrorMessage(msg) {
+  if (!msg || typeof msg !== 'string') return 'Upstream service error';
+  return msg
+    .replace(/bot\d+:[A-Za-z0-9_-]+/gi, 'bot[REDACTED]')
+    .replace(/([?&]api=)[^&\s]+/gi, '$1[REDACTED]');
+}
+
+function applySecurityHeaders(req, res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  if (isSecureRequest(req)) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+}
+
+function getAllowedOrigins(req) {
+  const origins = new Set();
+  const effective = getEffectiveBaseUrl(req);
+  if (effective) {
+    try { origins.add(new URL(effective).origin.toLowerCase()); } catch (_) {}
+  }
+  if (BASE_URL) {
+    try { origins.add(new URL(BASE_URL).origin.toLowerCase()); } catch (_) {}
+  }
+  if (req && req.headers && req.headers.host) {
+    origins.add(`http://${req.headers.host}`.toLowerCase());
+    origins.add(`https://${req.headers.host}`.toLowerCase());
+  }
+  return origins;
+}
+
+function isSameOriginMediaRequestAllowed(req) {
+  const secFetchSite = (req.headers['sec-fetch-site'] || '').toLowerCase().trim();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'same-site' && secFetchSite !== 'none') {
+    return false;
+  }
+
+  const allowedOrigins = getAllowedOrigins(req);
+
+  const originHeader = (req.headers.origin || '').trim();
+  if (originHeader) {
+    if (originHeader.toLowerCase() === 'null') return false;
+    try {
+      const parsedOrigin = new URL(originHeader).origin.toLowerCase();
+      if (!allowedOrigins.has(parsedOrigin)) return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  const refererHeader = (req.headers.referer || '').trim();
+  if (refererHeader) {
+    try {
+      const parsedRefOrigin = new URL(refererHeader).origin.toLowerCase();
+      if (!allowedOrigins.has(parsedRefOrigin)) return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function getSameOriginCorsOrigin(req) {
+  const originHeader = (req && req.headers && req.headers.origin || '').trim();
+  if (!originHeader || originHeader.toLowerCase() === 'null') return null;
+  try {
+    const parsed = new URL(originHeader);
+    if (getAllowedOrigins(req).has(parsed.origin.toLowerCase())) {
+      return parsed.origin;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function sanitizePublicFallbackUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.hostname.toLowerCase().includes('telegram.org')) return null;
+    return parsed.href;
+  } catch (_) {
+    return null;
+  }
+}
+
+function sanitizeCatalogTree(obj) {
+  if (!obj || typeof obj !== 'object') return {};
+  const clean = {};
+  for (const key of Object.keys(obj)) {
+    if (key === 'files' && Array.isArray(obj[key])) {
+      clean.files = obj[key]
+        .filter(item => item && typeof item === 'object' && typeof item.fileId === 'string' && item.fileId.trim())
+        .map(item => {
+          const safeItem = {
+            title: String(item.title || 'Untitled Document'),
+            fileId: item.fileId.trim()
+          };
+          if (item.date) safeItem.date = String(item.date);
+          if (item.isLargeFile) safeItem.isLargeFile = true;
+          const safeFallback = sanitizePublicFallbackUrl(item.fallbackUrl);
+          if (safeFallback) safeItem.fallbackUrl = safeFallback;
+          if (typeof item.fileSize === 'number' && Number.isFinite(item.fileSize)) {
+            safeItem.fileSize = item.fileSize;
+          } else if (typeof item.size === 'number' && Number.isFinite(item.size)) {
+            safeItem.fileSize = item.size;
+          }
+          return safeItem;
+        });
+    } else if (obj[key] && typeof obj[key] === 'object' && !Array.isArray(obj[key])) {
+      clean[key] = sanitizeCatalogTree(obj[key]);
+    }
+  }
+  return clean;
+}
 
 const VERIFICATION_SECRET = (
   (process.env.VERIFICATION_SECRET || '').trim() ||
@@ -164,8 +414,10 @@ function parseCookies(req) {
 }
 
 function isSecureRequest(req) {
-  const protoHeader = (req && req.headers && req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
-  if (protoHeader === 'https') return true;
+  if (TRUST_PROXY_HOPS > 0 && req && req.headers) {
+    const protoHeader = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    if (protoHeader === 'https') return true;
+  }
   if (req && req.socket && req.socket.encrypted) return true;
   if (BASE_URL && BASE_URL.toLowerCase().startsWith('https://')) return true;
   return false;
@@ -346,23 +598,25 @@ function streamTelegramFile(filePath, clientReq, clientRes) {
     // Handle HTTP Redirects if any
     if (tgRes.statusCode >= 300 && tgRes.statusCode < 400 && tgRes.headers.location) {
       https.get(tgRes.headers.location, { headers }, (redirectRes) => {
-        pipeTelegramResponse(redirectRes, clientRes);
+        pipeTelegramResponse(redirectRes, clientReq, clientRes);
       }).on('error', (err) => {
+        console.error('[Stream] Redirect error:', sanitizeErrorMessage(err.message));
         if (!clientRes.headersSent) {
-          clientRes.writeHead(502, { 'Content-Type': 'application/json' });
-          clientRes.end(JSON.stringify({ error: 'Failed to stream from redirect', details: err.message }));
+          clientRes.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          clientRes.end(JSON.stringify({ error: 'Failed to stream document from upstream CDN.' }));
         }
       });
       return;
     }
 
-    pipeTelegramResponse(tgRes, clientRes);
+    pipeTelegramResponse(tgRes, clientReq, clientRes);
   });
 
   tgReq.on('error', (err) => {
+    console.error('[Stream] Upstream connection error:', sanitizeErrorMessage(err.message));
     if (!clientRes.headersSent) {
-      clientRes.writeHead(502, { 'Content-Type': 'application/json' });
-      clientRes.end(JSON.stringify({ error: 'Failed to connect to Telegram CDN', details: err.message }));
+      clientRes.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      clientRes.end(JSON.stringify({ error: 'Failed to connect to upstream document storage.' }));
     }
   });
 
@@ -371,17 +625,22 @@ function streamTelegramFile(filePath, clientReq, clientRes) {
   });
 }
 
-function pipeTelegramResponse(tgRes, clientRes) {
+function pipeTelegramResponse(tgRes, clientReq, clientRes) {
   const responseHeaders = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
-    'Access-Control-Allow-Headers': 'Origin, Range, Content-Type, Accept',
-    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
     'Content-Type': 'application/pdf',
     'Content-Disposition': 'inline; filename="study-document.pdf"',
     'Accept-Ranges': 'bytes',
-    'Cache-Control': 'public, max-age=3600'
+    'Cache-Control': 'private, max-age=1800',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Vary': 'Origin'
   };
+
+  const allowedOrigin = getSameOriginCorsOrigin(clientReq);
+  if (allowedOrigin) {
+    responseHeaders['Access-Control-Allow-Origin'] = allowedOrigin;
+    responseHeaders['Access-Control-Allow-Credentials'] = 'true';
+    responseHeaders['Access-Control-Expose-Headers'] = 'Content-Length, Content-Range, Accept-Ranges';
+  }
 
   if (tgRes.headers['content-range']) {
     responseHeaders['Content-Range'] = tgRes.headers['content-range'];
@@ -427,8 +686,8 @@ function flattenCatalog(obj, currentPath = '') {
           subject: subject,
           description: `${item.title || 'Document'} in ${cleanFolder}`,
           date: item.date || '2026-11',
-          isLargeFile: item.isLargeFile || false,
-          fallbackUrl: item.fallbackUrl || null,
+          isLargeFile: Boolean(item.isLargeFile),
+          fallbackUrl: sanitizePublicFallbackUrl(item.fallbackUrl),
           fileSize: item.fileSize || item.size || null
         });
       }
@@ -525,34 +784,62 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
+// Lightweight cached catalog count for fast, unthrottled /healthz responses
+let cachedHealthCatalogCount = { mtimeMs: -1, count: 0 };
+function getFastCatalogFileCount() {
+  try {
+    if (!fs.existsSync(CATALOG_PATH)) return 0;
+    const stat = fs.statSync(CATALOG_PATH);
+    if (cachedHealthCatalogCount.mtimeMs === stat.mtimeMs) {
+      return cachedHealthCatalogCount.count;
+    }
+    const count = flattenCatalog(readCatalog()).length;
+    cachedHealthCatalogCount = { mtimeMs: stat.mtimeMs, count };
+    return count;
+  } catch (_) {
+    return 0;
+  }
+}
+
 const server = http.createServer((req, res) => {
   const effectiveBase = getEffectiveBaseUrl(req) || 'https://podha.invalid';
   const reqUrl = new URL(req.url, effectiveBase);
   const pathname = reqUrl.pathname;
 
-  // Global CORS Headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  // Apply explicit security headers to every response
+  applySecurityHeaders(req, res);
+
+  // Scoped Same-Origin CORS (never wildcard '*' on authenticated/streamed routes)
+  const sameOriginCors = getSameOriginCorsOrigin(req);
+  if (sameOriginCors) {
+    res.setHeader('Access-Control-Allow-Origin', sameOriginCors);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Origin, Range, Content-Type, Accept');
   res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
 
   if (req.method === 'OPTIONS') {
+    if ((pathname.startsWith('/api/stream') || pathname.startsWith('/api/resolve')) && !isSameOriginMediaRequestAllowed(req)) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'CROSS_ORIGIN_BLOCKED', message: 'Cross-origin access is not permitted.' }));
+      return;
+    }
     res.writeHead(204);
     res.end();
     return;
   }
 
-  // --- HEALTH CHECK: GET /healthz ---
+  // --- HEALTH CHECK: GET /healthz (Lightweight & Unthrottled) ---
   if (pathname === '/healthz' && req.method === 'GET') {
-    const catalog = readCatalog();
-    const files = flattenCatalog(catalog);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
       status: 'ok',
       service: 'icse-podha-portal',
       uptimeSeconds: Math.floor((Date.now() - SERVER_STARTED_AT) / 1000),
       timestamp: new Date().toISOString(),
-      catalogFiles: files.length,
+      catalogFiles: getFastCatalogFileCount(),
       config: {
         telegramBotConfigured: Boolean(TELEGRAM_BOT_TOKEN),
         telegramChannelConfigured: Boolean(TELEGRAM_CHANNEL_ID),
@@ -566,16 +853,20 @@ const server = http.createServer((req, res) => {
   // --- API: GET /api/config (Public non-secret client configuration) ---
   if (pathname === '/api/config' && req.method === 'GET') {
     const origin = getEffectiveBaseUrl(req);
+    const safeTelegramLink = TELEGRAM_CHANNEL_LINK && TELEGRAM_CHANNEL_LINK.startsWith('https://t.me/')
+      ? TELEGRAM_CHANNEL_LINK
+      : null;
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
       baseUrl: origin,
-      telegramChannelLink: TELEGRAM_CHANNEL_LINK || null
+      telegramChannelLink: safeTelegramLink
     }));
     return;
   }
 
   // --- API: GET /api/verify/status (Checks HttpOnly signed session cookie) ---
   if (pathname === '/api/verify/status' && req.method === 'GET') {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.verifyStatus)) return;
     const session = getVerifiedSession(req);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     if (session) {
@@ -592,6 +883,7 @@ const server = http.createServer((req, res) => {
 
   // --- API: POST /api/verify/complete (Validates server-issued nonce/token & grants 24h HttpOnly session) ---
   if (pathname === '/api/verify/complete' && req.method === 'POST') {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.verifyWrite)) return;
     let body = '';
     req.on('data', chunk => {
       body += chunk;
@@ -647,11 +939,13 @@ const server = http.createServer((req, res) => {
       } else {
         const elapsedMs = Date.now() - record.issuedAt;
         if (elapsedMs < MIN_STATIC_VERIFY_DELAY_MS) {
+          const waitMs = Math.max(0, MIN_STATIC_VERIFY_DELAY_MS - elapsedMs);
           res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           res.end(JSON.stringify({
             verified: false,
             error: 'VERIFICATION_INCOMPLETE',
-            message: 'Verification was not completed. Please finish the external ShrinkMe redirect before returning.'
+            retryAfterMs: waitMs,
+            message: 'Please finish the external ShrinkMe redirect before returning to unlock access.'
           }));
           return;
         }
@@ -679,6 +973,7 @@ const server = http.createServer((req, res) => {
 
   // --- API: POST /api/verify/logout (Clears HttpOnly access session cookie) ---
   if (pathname === '/api/verify/logout' && req.method === 'POST') {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.verifyWrite)) return;
     const secure = isSecureRequest(req);
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
@@ -692,30 +987,41 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/stream/:fileId (Live Telegram PDF Proxy - Verified Session Required) ---
+  // --- API: GET /api/stream/:fileId (Live Telegram PDF Proxy - Verified Session + Same-Origin + Rate Limited) ---
   if (pathname.startsWith('/api/stream') && req.method === 'GET') {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.stream)) return;
+    if (!isSameOriginMediaRequestAllowed(req)) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ error: 'CROSS_ORIGIN_BLOCKED', message: 'Cross-origin hotlinking to PDF streams is not permitted.' }));
+      return;
+    }
     if (!getVerifiedSession(req)) {
       res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to stream study PDFs.' }));
       return;
     }
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+
     let fileId = reqUrl.searchParams.get('fileId');
     if (!fileId && pathname.startsWith('/api/stream/')) {
       fileId = decodeURIComponent(pathname.replace('/api/stream/', '').trim());
     }
 
     if (!fileId) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ error: 'Missing fileId parameter' }));
       return;
     }
 
-    // Direct redirect if catalog item has an Internet Archive fallback mirror URL
+    // Direct redirect if catalog item has a safe Internet Archive fallback mirror URL
     const catalogItemStream = findInCatalog(fileId);
-    if (catalogItemStream && catalogItemStream.isLargeFile && catalogItemStream.fallbackUrl) {
+    const safeStreamFallback = catalogItemStream && catalogItemStream.isLargeFile
+      ? sanitizePublicFallbackUrl(catalogItemStream.fallbackUrl)
+      : null;
+    if (safeStreamFallback) {
       res.writeHead(302, {
-        'Location': catalogItemStream.fallbackUrl,
-        'Access-Control-Allow-Origin': '*'
+        'Location': safeStreamFallback,
+        'Cache-Control': 'no-store'
       });
       res.end();
       return;
@@ -726,11 +1032,11 @@ const server = http.createServer((req, res) => {
         streamTelegramFile(filePath, req, res);
       })
       .catch(err => {
-        console.error(`Streaming error for fileId [${fileId}]:`, err.message);
+        console.error(`Streaming error for fileId [${fileId}]:`, sanitizeErrorMessage(err.message));
         if (!res.headersSent) {
           // Detect FILE_TOO_LARGE and return HTTP 413 with actionable JSON
           if (err.code === 'FILE_TOO_LARGE') {
-            res.writeHead(413, { 'Content-Type': 'application/json' });
+            res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
             res.end(JSON.stringify({
               error: 'FILE_TOO_LARGE',
               message: 'File exceeds 20MB Telegram Bot API streaming limit. Open directly in Telegram for instant access (supports up to 2 GB).',
@@ -739,10 +1045,9 @@ const server = http.createServer((req, res) => {
               telegramLink: TELEGRAM_CHANNEL_LINK || null
             }));
           } else {
-            res.writeHead(502, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ 
-              error: 'Failed to resolve file from Telegram Bot API',
-              details: err.message,
+            res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({
+              error: 'Failed to resolve document stream.',
               fileId: fileId
             }));
           }
@@ -751,50 +1056,61 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/resolve/:fileId (Metadata & Path Resolver - Verified Session Required) ---
+  // --- API: GET /api/resolve/:fileId (Metadata Resolver - Verified Session + Same-Origin + Rate Limited) ---
   if (pathname.startsWith('/api/resolve') && req.method === 'GET') {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.resolve)) return;
+    if (!isSameOriginMediaRequestAllowed(req)) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ ok: false, error: 'CROSS_ORIGIN_BLOCKED', message: 'Cross-origin access to document resolver is not permitted.' }));
+      return;
+    }
     if (!getVerifiedSession(req)) {
       res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ ok: false, error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to resolve study PDFs.' }));
       return;
     }
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+
     let fileId = reqUrl.searchParams.get('fileId');
     if (!fileId && pathname.startsWith('/api/resolve/')) {
       fileId = decodeURIComponent(pathname.replace('/api/resolve/', '').trim());
     }
 
     if (!fileId) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ error: 'Missing fileId parameter' }));
       return;
     }
 
     const catalogItem = findInCatalog(fileId);
-    if (catalogItem && catalogItem.isLargeFile && catalogItem.fallbackUrl) {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    const safeResolveFallback = catalogItem && catalogItem.isLargeFile
+      ? sanitizePublicFallbackUrl(catalogItem.fallbackUrl)
+      : null;
+    if (safeResolveFallback) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({
         ok: true,
         isLargeFile: true,
-        streamUrl: catalogItem.fallbackUrl // Direct 24/7 Internet Archive public link
+        streamUrl: safeResolveFallback
       }));
       return;
     }
 
     resolveTelegramFilePath(fileId)
-      .then(filePath => {
+      .then(() => {
         const cached = filePathCache.get(fileId);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({
           ok: true,
           fileId,
-          filePath,
           fileSize: cached ? cached.fileSize : null,
           streamUrl: `/api/stream/${encodeURIComponent(fileId)}`
         }));
       })
       .catch(err => {
+        console.error(`Resolve error for fileId [${fileId}]:`, sanitizeErrorMessage(err.message));
         if (err.code === 'FILE_TOO_LARGE') {
-          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           res.end(JSON.stringify({
             ok: false,
             error: 'FILE_TOO_LARGE',
@@ -804,8 +1120,8 @@ const server = http.createServer((req, res) => {
             telegramLink: TELEGRAM_CHANNEL_LINK || null
           }));
         } else {
-          res.writeHead(502, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: false, error: err.message, fileId }));
+          res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ ok: false, error: 'Failed to resolve document metadata.', fileId }));
         }
       });
     return;
@@ -839,15 +1155,15 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/catalog (Verified Session Required) ---
+  // --- API: GET /api/catalog (Verified Session Required, Sanitized) ---
   if (pathname === '/api/catalog' && req.method === 'GET') {
     if (!getVerifiedSession(req)) {
       res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to view the catalog.' }));
       return;
     }
-    const catalog = readCatalog();
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    const catalog = sanitizeCatalogTree(readCatalog());
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=60' });
     res.end(JSON.stringify(catalog));
     return;
   }
@@ -869,8 +1185,9 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/shorten-url (Issues signed verification nonce & external ShrinkMe URL; fails closed) ---
+  // --- API: GET /api/shorten-url (Issues signed verification nonce & external ShrinkMe URL; rate-limited & fails closed) ---
   if (pathname === '/api/shorten-url' && req.method === 'GET') {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.shorten)) return;
     const origin = getEffectiveBaseUrl(req);
     const hasStaticShrinkMe = isValidExternalShrinkMeUrl(SHRINKME_SHORTENED_URL, origin);
     const hasShrinkMeApi = Boolean(SHRINKME_API_TOKEN && origin);
@@ -945,24 +1262,35 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: POST /api/files (Ingest from Telegram Bot) ---
+  // --- API: POST /api/files (Ingest from Telegram Bot - Rate Limited + Body Cap) ---
   if (pathname === '/api/files' && req.method === 'POST') {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.ingest)) return;
     let body = '';
-    req.on('data', chunk => { body += chunk; });
+    let aborted = false;
+    req.on('data', chunk => {
+      body += chunk;
+      if (body.length > 64 * 1024) {
+        aborted = true;
+        res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Payload too large' }));
+        req.destroy();
+      }
+    });
     req.on('end', () => {
+      if (aborted) return;
       try {
         const data = JSON.parse(body);
         if (!data.fileId || (!data.title && !data.name)) {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ error: 'Missing required fields: fileId and title/name' }));
           return;
         }
 
         insertFileIntoCatalog(data);
-        res.writeHead(201, { 'Content-Type': 'application/json' });
+        res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ success: true, message: 'File cataloged successfully' }));
       } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: 'Invalid JSON payload' }));
       }
     });
@@ -972,15 +1300,21 @@ const server = http.createServer((req, res) => {
   // --- STATIC FILE SERVING ---
   const requestedPath = pathname === '/' ? '/index.html' : pathname;
 
-  // Server-side verification enforcement for the portal & catalog JSON
+  // Server-side verification enforcement for the portal & sanitized catalog JSON
   if (requestedPath === '/index.html' && !getVerifiedSession(req)) {
     res.writeHead(302, { 'Location': '/verify.html', 'Cache-Control': 'no-store' });
     res.end();
     return;
   }
-  if (requestedPath === '/catalog.json' && !getVerifiedSession(req)) {
-    res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to access catalog data.' }));
+  if (requestedPath === '/catalog.json') {
+    if (!getVerifiedSession(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to access catalog data.' }));
+      return;
+    }
+    const sanitized = sanitizeCatalogTree(readCatalog());
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=60' });
+    res.end(JSON.stringify(sanitized));
     return;
   }
 
@@ -1034,9 +1368,16 @@ module.exports = {
   flattenCatalog,
   readCatalog,
   findInCatalog,
+  sanitizeCatalogTree,
+  sanitizePublicFallbackUrl,
+  sanitizeErrorMessage,
   resolveTelegramFilePath,
   deriveTelegramChannelLink,
   isValidExternalShrinkMeUrl,
+  isSameOriginMediaRequestAllowed,
+  applyRateLimit,
+  RATE_LIMIT_BUCKETS,
+  RATE_LIMIT_POLICIES,
   signSignedPayload,
   verifySignedPayload,
   getVerifiedSession,
