@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Builds & synchronizes the Cloudflare Pages static bundle in ./public:
- *  - Copies index.html into ./public/index.html
+ *  - Copies index.html and privacy.html into ./public/
  *  - Generates/ensures public/_headers, public/_routes.json, and public/_redirects
  *  - Removes legacy public/verify.html and public/data/reddit-releases.json if present
  *  - Writes sanitized ./public/data/catalog.json (stripping any local paths or raw Telegram URLs)
@@ -34,11 +34,15 @@ const HEADERS_CONTENT = `# Cloudflare Pages Edge Caching & Security Headers for 
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   X-DNS-Prefetch-Control: off
   Cross-Origin-Opener-Policy: same-origin
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://i.ytimg.com https://lh3.googleusercontent.com https://*.googleusercontent.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdnjs.cloudflare.com; worker-src 'self' blob: https://cdnjs.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'
 
 /
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 
 /index.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/privacy.html
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 
 /data/catalog.json
@@ -93,10 +97,12 @@ function sanitizeCatalogTree(obj) {
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-// Sync index.html into public/
-const indexSrc = path.join(ROOT_DIR, 'index.html');
-if (fs.existsSync(indexSrc)) {
-  fs.copyFileSync(indexSrc, path.join(PUBLIC_DIR, 'index.html'));
+// Sync index.html and privacy.html into public/
+for (const htmlFile of ['index.html', 'privacy.html']) {
+  const src = path.join(ROOT_DIR, htmlFile);
+  if (fs.existsSync(src)) {
+    fs.copyFileSync(src, path.join(PUBLIC_DIR, htmlFile));
+  }
 }
 
 // Write Cloudflare Pages edge routing, redirect, and header rules
@@ -122,4 +128,4 @@ if (fs.existsSync(rawCatalogPath)) {
   fs.writeFileSync(path.join(DATA_DIR, 'catalog.json'), JSON.stringify(sanitized, null, 2) + '\n', 'utf8');
 }
 
-console.log('[build_public] Built public/ (index.html, _headers, _redirects, _routes.json, data/catalog.json)');
+console.log('[build_public] Built public/ (index.html, privacy.html, _headers, _redirects, _routes.json, data/catalog.json)');

@@ -125,6 +125,70 @@ export function resolveSafeTelegramChannelUrl(env = {}) {
   return null;
 }
 
+function decodeBase64UrlJson(segment) {
+  try {
+    const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+    const padLength = (4 - (normalized.length % 4)) % 4;
+    const padded = normalized + '='.repeat(padLength);
+    const decoded = atob(padded);
+    return JSON.parse(decoded);
+  } catch {
+    return null;
+  }
+}
+
+export function resolveSafeSupabaseConfig(env = {}) {
+  const disabled = {
+    supabaseEnabled: false,
+    supabaseUrl: null,
+    supabasePublishableKey: null
+  };
+
+  const rawUrl = String((env && env.SUPABASE_URL) || '').trim();
+  const rawKey = String((env && env.SUPABASE_PUBLISHABLE_KEY) || '').trim();
+  if (!rawUrl || !rawKey) return disabled;
+
+  // Validate Supabase project URL strictly
+  let cleanUrl = null;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.protocol !== 'https:' ||
+      !host.endsWith('.supabase.co') ||
+      host.length <= '.supabase.co'.length ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return disabled;
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    cleanUrl = `${parsed.origin}${cleanPath}`.replace(/\/+$/, '');
+  } catch {
+    return disabled;
+  }
+
+  // Strictly reject secret / service_role keys (new sb_secret_ format & legacy JWT format)
+  if (/\s/.test(rawKey)) return disabled;
+  if (/^sb_secret_/i.test(rawKey)) return disabled;
+  if (/service_role/i.test(rawKey)) return disabled;
+
+  const jwtParts = rawKey.split('.');
+  if (jwtParts.length === 3) {
+    const payload = decodeBase64UrlJson(jwtParts[1]);
+    if (!payload || typeof payload !== 'object') return disabled;
+    if (String(payload.role || '').toLowerCase() === 'service_role') {
+      return disabled;
+    }
+  }
+
+  return {
+    supabaseEnabled: true,
+    supabaseUrl: cleanUrl,
+    supabasePublishableKey: rawKey
+  };
+}
+
 export function sanitizePublicFallbackUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
   try {

@@ -201,6 +201,80 @@ function sanitizeErrorMessage(msg) {
     .replace(/([?&](?:api|key)=)[^&\s]+/gi, '$1[REDACTED]');
 }
 
+const PORTAL_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https://i.ytimg.com https://lh3.googleusercontent.com https://*.googleusercontent.com",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdnjs.cloudflare.com",
+  "worker-src 'self' blob: https://cdnjs.cloudflare.com",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "object-src 'none'"
+].join('; ');
+
+function decodeBase64UrlJson(segment) {
+  try {
+    const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+    const padLength = (4 - (normalized.length % 4)) % 4;
+    const padded = normalized + '='.repeat(padLength);
+    return JSON.parse(Buffer.from(padded, 'base64').toString('utf8'));
+  } catch (_) {
+    return null;
+  }
+}
+
+function resolveSafeSupabaseConfig(env = process.env) {
+  const disabled = {
+    supabaseEnabled: false,
+    supabaseUrl: null,
+    supabasePublishableKey: null
+  };
+
+  const rawUrl = String((env && env.SUPABASE_URL) || '').trim();
+  const rawKey = String((env && env.SUPABASE_PUBLISHABLE_KEY) || '').trim();
+  if (!rawUrl || !rawKey) return disabled;
+
+  let cleanUrl = null;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.protocol !== 'https:' ||
+      !host.endsWith('.supabase.co') ||
+      host.length <= '.supabase.co'.length ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return disabled;
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    cleanUrl = `${parsed.origin}${cleanPath}`.replace(/\/+$/, '');
+  } catch (_) {
+    return disabled;
+  }
+
+  if (/\s/.test(rawKey)) return disabled;
+  if (/^sb_secret_/i.test(rawKey)) return disabled;
+  if (/service_role/i.test(rawKey)) return disabled;
+
+  const jwtParts = rawKey.split('.');
+  if (jwtParts.length === 3) {
+    const payload = decodeBase64UrlJson(jwtParts[1]);
+    if (!payload || typeof payload !== 'object') return disabled;
+    if (String(payload.role || '').toLowerCase() === 'service_role') {
+      return disabled;
+    }
+  }
+
+  return {
+    supabaseEnabled: true,
+    supabaseUrl: cleanUrl,
+    supabasePublishableKey: rawKey
+  };
+}
+
 function applySecurityHeaders(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -208,6 +282,7 @@ function applySecurityHeaders(req, res) {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Content-Security-Policy', PORTAL_CSP);
   if (isSecureRequest(req)) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
@@ -953,10 +1028,12 @@ const server = http.createServer((req, res) => {
     const safeTelegramLink = TELEGRAM_CHANNEL_LINK && TELEGRAM_CHANNEL_LINK.startsWith('https://t.me/')
       ? TELEGRAM_CHANNEL_LINK
       : null;
+    const supabaseConfig = resolveSafeSupabaseConfig(process.env);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
       baseUrl: origin,
-      telegramChannelLink: safeTelegramLink
+      telegramChannelLink: safeTelegramLink,
+      ...supabaseConfig
     }));
     return;
   }
@@ -1307,6 +1384,7 @@ module.exports = {
   sanitizePublicFallbackUrl,
   sanitizeErrorMessage,
   resolveTelegramFilePath,
+  resolveSafeSupabaseConfig,
   deriveTelegramChannelLink,
   isSameOriginMediaRequestAllowed,
   applyRateLimit,

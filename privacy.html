@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — ICSE PoDha</title>
+  <meta name="description" content="Plain-language Privacy Policy for the ICSE PoDha Study Portal, optional Google Sign-In, cloud bookmarks, and moderated Study Chat.">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: {
+              primary: '#0f172a',
+              secondary: '#475569',
+              muted: '#64748b'
+            },
+            accent: {
+              primary: '#4f46e5',
+              hover: '#4338ca',
+              sky: '#0284c7'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --ink-primary: #0f172a;
+      --ink-secondary: #475569;
+      --glass-bg: rgba(255, 255, 255, 0.76);
+      --glass-bg-subtle: rgba(255, 255, 255, 0.58);
+      --glass-hairline: rgba(15, 23, 42, 0.08);
+      --glass-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.04);
+      --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: var(--ink-primary);
+      background-color: #f4f7fb;
+      overflow-x: hidden;
+    }
+
+    body.theme-glass::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(48rem 48rem at 8% -6%, rgba(125, 211, 252, 0.34), transparent 62%),
+        radial-gradient(44rem 44rem at 92% 4%, rgba(165, 180, 252, 0.32), transparent 60%),
+        radial-gradient(42rem 42rem at 76% 88%, rgba(216, 180, 254, 0.24), transparent 60%),
+        radial-gradient(38rem 38rem at 16% 86%, rgba(153, 246, 228, 0.22), transparent 58%),
+        linear-gradient(180deg, #f8fafc 0%, #f1f5fb 52%, #f8fafc 100%);
+    }
+
+    body.theme-light {
+      background-color: #f8fafc;
+    }
+    body.theme-light::before {
+      content: none;
+    }
+
+    .glass-nav {
+      background: rgba(255, 255, 255, 0.78);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.7), 0 4px 20px -8px rgba(15, 23, 42, 0.06);
+    }
+
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid var(--glass-hairline);
+      box-shadow: var(--glass-inset), var(--glass-shadow);
+    }
+
+    .glass-subtle {
+      background: var(--glass-bg-subtle);
+      backdrop-filter: blur(12px) saturate(150%);
+      -webkit-backdrop-filter: blur(12px) saturate(150%);
+      border: 1px solid var(--glass-hairline);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    }
+
+    body.theme-light .glass-nav,
+    body.theme-light .glass-panel {
+      background: #ffffff;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      border-color: #e2e8f0;
+      box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.05);
+    }
+
+    body.theme-light .glass-subtle {
+      background: #f8fafc;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      border-color: #e2e8f0;
+      box-shadow: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        transition-duration: 0.001ms !important;
+      }
+    }
+  </style>
+</head>
+<body class="theme-glass min-h-screen text-slate-900 flex flex-col antialiased selection:bg-indigo-200 selection:text-slate-900">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-40 glass-nav">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <a href="/" class="flex items-center space-x-3 shrink-0 group">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-sky-500 flex items-center justify-center shadow-md shadow-indigo-500/20 text-white font-black text-base ring-1 ring-white/50">
+          P
+        </div>
+        <div>
+          <div class="font-bold text-slate-900 text-sm sm:text-base tracking-tight group-hover:text-indigo-600 transition">ICSE PoDha</div>
+          <p class="text-[11px] text-slate-500">Privacy &amp; Data Protection</p>
+        </div>
+      </a>
+
+      <div class="flex items-center gap-2">
+        <button
+          id="themeToggleBtn"
+          onclick="togglePrivacyTheme()"
+          title="Switch between Frosted Glass and Clean Light mode"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl glass-subtle text-slate-700 hover:text-slate-900 text-xs font-semibold transition"
+          aria-pressed="true"
+        >
+          <span id="themeToggleLabel">Glass</span>
+        </button>
+
+        <a
+          href="/"
+          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold transition shadow-sm"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
+          </svg>
+          <span>Back to Portal</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Privacy Policy Content -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+    <section class="glass-panel rounded-3xl p-6 sm:p-8 space-y-3">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50/90 border border-emerald-200/80 text-emerald-700 text-xs font-semibold">
+        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+        Google OAuth Compliant &bull; Plain-Language Policy
+      </div>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+        ICSE PoDha Privacy Policy
+      </h1>
+      <p class="text-sm sm:text-base text-slate-600 leading-relaxed">
+        ICSE PoDha is built to help Class 10 ICSE students read study PDFs, past papers, and revision lectures without friction. We collect only the minimum information required for optional personal sync and moderated community chat.
+      </p>
+      <p class="text-xs text-slate-500 font-medium">
+        Last updated: December 2026
+      </p>
+    </section>
+
+    <!-- 1. Optional Google Sign-In -->
+    <section class="glass-panel rounded-2xl p-6 space-y-2.5">
+      <div class="flex items-center gap-2.5">
+        <span class="w-7 h-7 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/80 flex items-center justify-center text-xs font-bold">1</span>
+        <h2 class="text-base sm:text-lg font-bold text-slate-900">Optional Google Sign-In (Zero Login Required to Study)</h2>
+      </div>
+      <p class="text-sm text-slate-600 leading-relaxed">
+        Signing in with Google is <strong>100% optional</strong>. All study PDFs, catalog browsing, search, Featured Today picks, and YouTube lecture search remain completely open to guests with zero account required. Guests can also save bookmarks and recent reading history locally in their own browser using <code class="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">localStorage</code>.
+      </p>
+    </section>
+
+    <!-- 2. What Data Is Collected -->
+    <section class="glass-panel rounded-2xl p-6 space-y-3">
+      <div class="flex items-center gap-2.5">
+        <span class="w-7 h-7 rounded-xl bg-sky-50 text-sky-700 border border-sky-200/80 flex items-center justify-center text-xs font-bold">2</span>
+        <h2 class="text-base sm:text-lg font-bold text-slate-900">What Data Is Collected When You Sign In</h2>
+      </div>
+      <p class="text-sm text-slate-600 leading-relaxed">
+        If you choose to sign in with Google to use the Student Dashboard or post in ICSE Study Chat, we store only:
+      </p>
+      <ul class="space-y-2 text-sm text-slate-600 list-disc pl-5">
+        <li>
+          <strong class="text-slate-900">Display Name &amp; Avatar URL:</strong> Imported from your Google profile to show your student profile and chat identity. Your Google email address is used strictly by Supabase Authentication to sign you in and is <strong>never stored in public profile tables or shown to other users</strong>.
+        </li>
+        <li>
+          <strong class="text-slate-900">Saved PDF Bookmarks:</strong> Document ID, title, subject, and folder path for PDFs you bookmark so they sync across your devices.
+        </li>
+        <li>
+          <strong class="text-slate-900">Recently Viewed PDFs:</strong> Document ID, title, subject, folder path, and last viewed timestamp so you can resume study sessions from your Dashboard.
+        </li>
+        <li>
+          <strong class="text-slate-900">Study Chat Messages:</strong> The room name, your chosen display name, message text (up to 300 characters), and timestamp for messages you voluntarily post in public ICSE study rooms.
+        </li>
+      </ul>
+    </section>
+
+    <!-- 3. How Data Is Stored & Protected -->
+    <section class="glass-panel rounded-2xl p-6 space-y-2.5">
+      <div class="flex items-center gap-2.5">
+        <span class="w-7 h-7 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/80 flex items-center justify-center text-xs font-bold">3</span>
+        <h2 class="text-base sm:text-lg font-bold text-slate-900">How Your Data Is Stored &amp; Protected</h2>
+      </div>
+      <p class="text-sm text-slate-600 leading-relaxed">
+        Account authentication and synced study data are hosted on <strong>Supabase</strong> (managed PostgreSQL) over encrypted HTTPS/TLS connections with strict <strong>Row Level Security (RLS)</strong> policies. Only your authenticated session can read or modify your personal bookmarks and recently viewed PDFs.
+      </p>
+      <p class="text-sm text-slate-600 leading-relaxed">
+        We <strong>never sell, rent, or share</strong> your personal data with advertisers, marketing networks, or third-party data brokers, and we do not use third-party ad tracking cookies.
+      </p>
+    </section>
+
+    <!-- 4. Your Controls & Deletion -->
+    <section class="glass-panel rounded-2xl p-6 space-y-3">
+      <div class="flex items-center gap-2.5">
+        <span class="w-7 h-7 rounded-xl bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center text-xs font-bold">4</span>
+        <h2 class="text-base sm:text-lg font-bold text-slate-900">Your Controls &amp; Account Deletion</h2>
+      </div>
+      <p class="text-sm text-slate-600 leading-relaxed">
+        You stay in control of your data at all times:
+      </p>
+      <ul class="space-y-2 text-sm text-slate-600 list-disc pl-5">
+        <li><strong class="text-slate-900">Edit Display Name:</strong> Change your public nickname anytime from the Student Dashboard.</li>
+        <li><strong class="text-slate-900">Delete Bookmarks &amp; Chat Messages:</strong> Remove any saved bookmark or delete any of your own Study Chat messages immediately with one click.</li>
+        <li><strong class="text-slate-900">Sign Out Anytime:</strong> Signing out clears your local session immediately while keeping all study PDFs open in guest mode.</li>
+        <li><strong class="text-slate-900">Full Account Deletion:</strong> To permanently delete your account, profile, bookmarks, recents, and chat history, contact the portal administrator via the ICSE PoDha Study Chat moderators or official Telegram channel linked in the portal. Deleting an auth account cascades and removes all associated database records automatically.</li>
+      </ul>
+    </section>
+
+    <div class="flex justify-center pt-2">
+      <a
+        href="/"
+        class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-sm font-semibold transition shadow-sm"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
+        </svg>
+        <span>Return to ICSE PoDha Study Vault</span>
+      </a>
+    </div>
+  </main>
+
+  <footer class="border-t border-slate-200/80 bg-white/55 backdrop-blur-md py-6 mt-8">
+    <div class="max-w-4xl mx-auto px-4 text-center text-xs text-slate-500 space-y-1">
+      <div class="font-medium text-slate-700">ICSE PoDha Study Repository &bull; Live Study Vault</div>
+      <div><a href="/" class="text-indigo-600 hover:text-indigo-800 font-medium transition">Study Portal</a> &middot; <a href="/privacy.html" class="text-slate-700 font-semibold">Privacy Policy</a></div>
+    </div>
+  </footer>
+
+  <script>
+    function applyPrivacyTheme(mode) {
+      const normalized = mode === 'light' ? 'light' : 'glass';
+      document.body.classList.toggle('theme-glass', normalized === 'glass');
+      document.body.classList.toggle('theme-light', normalized === 'light');
+      const label = document.getElementById('themeToggleLabel');
+      const btn = document.getElementById('themeToggleBtn');
+      if (label) label.textContent = normalized === 'glass' ? 'Glass' : 'Light';
+      if (btn) btn.setAttribute('aria-pressed', String(normalized === 'glass'));
+      try {
+        localStorage.setItem('podha_theme_mode', normalized);
+      } catch (_) {}
+    }
+
+    function togglePrivacyTheme() {
+      const isGlass = document.body.classList.contains('theme-glass');
+      applyPrivacyTheme(isGlass ? 'light' : 'glass');
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      let saved = 'glass';
+      try {
+        saved = localStorage.getItem('podha_theme_mode') || 'glass';
+      } catch (_) {}
+      applyPrivacyTheme(saved);
+    });
+  </script>
+</body>
+</html>

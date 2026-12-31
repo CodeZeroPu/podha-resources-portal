@@ -10,6 +10,19 @@ import {
   jsonResponse
 } from './_shared.js';
 
+const PORTAL_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https://i.ytimg.com https://lh3.googleusercontent.com https://*.googleusercontent.com",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdnjs.cloudflare.com",
+  "worker-src 'self' blob: https://cdnjs.cloudflare.com",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "object-src 'none'"
+].join('; ');
+
 function applySecurityAndCorsHeaders(headers, request, env) {
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'DENY');
@@ -17,6 +30,7 @@ function applySecurityAndCorsHeaders(headers, request, env) {
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   headers.set('X-DNS-Prefetch-Control', 'off');
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+  headers.set('Content-Security-Policy', PORTAL_CSP);
 
   if (isSecureRequest(request)) {
     headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
