@@ -5,6 +5,7 @@
  *  - Generates/ensures public/_headers, public/_routes.json, and public/_redirects
  *  - Removes legacy public/verify.html and public/data/reddit-releases.json if present
  *  - Writes sanitized ./public/data/catalog.json (stripping any local paths or raw Telegram URLs)
+ *  - Copies ./data/icse_syllabus.json into ./public/data/icse_syllabus.json
  */
 
 import fs from 'node:fs';
@@ -48,6 +49,10 @@ const HEADERS_CONTENT = `# Cloudflare Pages Edge Caching & Security Headers for 
 /data/catalog.json
   Content-Type: application/json; charset=utf-8
   Cache-Control: public, max-age=300, s-maxage=1800, stale-while-revalidate=86400
+
+/data/icse_syllabus.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800
 
 /api/*
   Cache-Control: no-store
@@ -128,4 +133,11 @@ if (fs.existsSync(rawCatalogPath)) {
   fs.writeFileSync(path.join(DATA_DIR, 'catalog.json'), JSON.stringify(sanitized, null, 2) + '\n', 'utf8');
 }
 
-console.log('[build_public] Built public/ (index.html, privacy.html, _headers, _redirects, _routes.json, data/catalog.json)');
+// Copy validated ICSE syllabus JSON for static edge delivery
+const syllabusSrc = path.join(ROOT_DIR, 'data', 'icse_syllabus.json');
+if (fs.existsSync(syllabusSrc)) {
+  const parsedSyllabus = JSON.parse(fs.readFileSync(syllabusSrc, 'utf8'));
+  fs.writeFileSync(path.join(DATA_DIR, 'icse_syllabus.json'), JSON.stringify(parsedSyllabus, null, 2) + '\n', 'utf8');
+}
+
+console.log('[build_public] Built public/ (index.html, privacy.html, _headers, _redirects, _routes.json, data/catalog.json, data/icse_syllabus.json)');

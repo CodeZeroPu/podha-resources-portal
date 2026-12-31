@@ -1,0 +1,980 @@
+{
+  "version": "2026-27",
+  "board": "CISCE ICSE Class 10",
+  "groups": [
+    {
+      "id": "english",
+      "label": "English",
+      "compulsory": true,
+      "subjectIds": [
+        "english_lang",
+        "english_lit"
+      ]
+    },
+    {
+      "id": "maths",
+      "label": "Mathematics",
+      "compulsory": false,
+      "subjectIds": [
+        "maths"
+      ]
+    },
+    {
+      "id": "science",
+      "label": "Science",
+      "compulsory": false,
+      "subjectIds": [
+        "physics",
+        "chemistry",
+        "biology"
+      ]
+    },
+    {
+      "id": "hcg",
+      "label": "History & Geography (HCG)",
+      "compulsory": false,
+      "subjectIds": [
+        "history_civics",
+        "geography"
+      ]
+    },
+    {
+      "id": "elective",
+      "label": "Group III Elective",
+      "compulsory": false,
+      "subjectIds": [
+        "computer"
+      ]
+    },
+    {
+      "id": "second_lang",
+      "label": "Second Language",
+      "compulsory": false,
+      "subjectIds": [
+        "second_lang"
+      ]
+    }
+  ],
+  "subjects": [
+    {
+      "subjectId": "physics",
+      "name": "Physics",
+      "shortName": "Physics",
+      "groupId": "science",
+      "chapters": [
+        {
+          "id": "phy_force",
+          "title": "Force",
+          "unit": "Force, Work, Power & Energy",
+          "weight": 2,
+          "searchQuery": "Force Physics"
+        },
+        {
+          "id": "phy_work_energy",
+          "title": "Work, Energy & Power",
+          "unit": "Force, Work, Power & Energy",
+          "weight": 2,
+          "searchQuery": "Work Energy Power"
+        },
+        {
+          "id": "phy_machines",
+          "title": "Machines",
+          "unit": "Force, Work, Power & Energy",
+          "weight": 2,
+          "searchQuery": "Machines Physics"
+        },
+        {
+          "id": "phy_refraction_plane",
+          "title": "Refraction of Light at Plane Surfaces",
+          "unit": "Light",
+          "weight": 3,
+          "searchQuery": "Refraction of Light"
+        },
+        {
+          "id": "phy_refraction_lens",
+          "title": "Refraction through a Lens",
+          "unit": "Light",
+          "weight": 3,
+          "searchQuery": "Refraction Lens"
+        },
+        {
+          "id": "phy_spectrum",
+          "title": "Spectrum",
+          "unit": "Light",
+          "weight": 2,
+          "searchQuery": "Spectrum Physics"
+        },
+        {
+          "id": "phy_sound",
+          "title": "Sound",
+          "unit": "Sound",
+          "weight": 2,
+          "searchQuery": "Sound Physics"
+        },
+        {
+          "id": "phy_current_elec",
+          "title": "Current Electricity",
+          "unit": "Electricity & Magnetism",
+          "weight": 3,
+          "searchQuery": "Current Electricity"
+        },
+        {
+          "id": "phy_household_circuits",
+          "title": "Household Circuits",
+          "unit": "Electricity & Magnetism",
+          "weight": 2,
+          "searchQuery": "Household Circuits"
+        },
+        {
+          "id": "phy_electromagnetism",
+          "title": "Electro-magnetism",
+          "unit": "Electricity & Magnetism",
+          "weight": 3,
+          "searchQuery": "Electromagnetism"
+        },
+        {
+          "id": "phy_calorimetry",
+          "title": "Calorimetry",
+          "unit": "Heat",
+          "weight": 3,
+          "searchQuery": "Calorimetry"
+        },
+        {
+          "id": "phy_radioactivity",
+          "title": "Radioactivity",
+          "unit": "Modern Physics",
+          "weight": 3,
+          "searchQuery": "Radioactivity"
+        }
+      ]
+    },
+    {
+      "subjectId": "chemistry",
+      "name": "Chemistry",
+      "shortName": "Chemistry",
+      "groupId": "science",
+      "chapters": [
+        {
+          "id": "chem_periodic_table",
+          "title": "Periodic Table & Properties",
+          "unit": "Foundations",
+          "weight": 2,
+          "searchQuery": "Periodic Table"
+        },
+        {
+          "id": "chem_bonding",
+          "title": "Chemical Bonding",
+          "unit": "Foundations",
+          "weight": 2,
+          "searchQuery": "Chemical Bonding"
+        },
+        {
+          "id": "chem_acids_bases",
+          "title": "Acids, Bases & Salts",
+          "unit": "Acids & Analytical",
+          "weight": 3,
+          "searchQuery": "Acids Bases Salts"
+        },
+        {
+          "id": "chem_analytical",
+          "title": "Analytical Chemistry",
+          "unit": "Acids & Analytical",
+          "weight": 2,
+          "searchQuery": "Analytical Chemistry"
+        },
+        {
+          "id": "chem_mole_concept",
+          "title": "Mole Concept & Stoichiometry",
+          "unit": "Quantitative & Electrochemistry",
+          "weight": 3,
+          "searchQuery": "Mole Concept"
+        },
+        {
+          "id": "chem_electrolysis",
+          "title": "Electrolysis",
+          "unit": "Quantitative & Electrochemistry",
+          "weight": 3,
+          "searchQuery": "Electrolysis"
+        },
+        {
+          "id": "chem_metallurgy",
+          "title": "Metallurgy",
+          "unit": "Metallurgy",
+          "weight": 2,
+          "searchQuery": "Metallurgy"
+        },
+        {
+          "id": "chem_hcl",
+          "title": "Study of Compounds: HCl",
+          "unit": "Study of Compounds",
+          "weight": 2,
+          "searchQuery": "Hydrogen Chloride HCl"
+        },
+        {
+          "id": "chem_ammonia",
+          "title": "Study of Compounds: Ammonia",
+          "unit": "Study of Compounds",
+          "weight": 2,
+          "searchQuery": "Ammonia Chemistry"
+        },
+        {
+          "id": "chem_nitric_acid",
+          "title": "Study of Compounds: Nitric Acid",
+          "unit": "Study of Compounds",
+          "weight": 2,
+          "searchQuery": "Nitric Acid"
+        },
+        {
+          "id": "chem_sulphuric_acid",
+          "title": "Study of Compounds: Sulphuric Acid",
+          "unit": "Study of Compounds",
+          "weight": 2,
+          "searchQuery": "Sulphuric Acid"
+        },
+        {
+          "id": "chem_organic",
+          "title": "Organic Chemistry",
+          "unit": "Organic Chemistry",
+          "weight": 3,
+          "searchQuery": "Organic Chemistry"
+        }
+      ]
+    },
+    {
+      "subjectId": "biology",
+      "name": "Biology",
+      "shortName": "Biology",
+      "groupId": "science",
+      "chapters": [
+        {
+          "id": "bio_cell_cycle",
+          "title": "Cell Cycle, Cell Division & Chromosomes",
+          "unit": "Basic Biology",
+          "weight": 3,
+          "searchQuery": "Cell Division"
+        },
+        {
+          "id": "bio_genetics",
+          "title": "Genetics",
+          "unit": "Basic Biology",
+          "weight": 3,
+          "searchQuery": "Genetics Biology"
+        },
+        {
+          "id": "bio_absorption_roots",
+          "title": "Absorption by Roots",
+          "unit": "Plant Physiology",
+          "weight": 2,
+          "searchQuery": "Absorption by Roots"
+        },
+        {
+          "id": "bio_transpiration",
+          "title": "Transpiration",
+          "unit": "Plant Physiology",
+          "weight": 2,
+          "searchQuery": "Transpiration"
+        },
+        {
+          "id": "bio_photosynthesis",
+          "title": "Photosynthesis",
+          "unit": "Plant Physiology",
+          "weight": 3,
+          "searchQuery": "Photosynthesis"
+        },
+        {
+          "id": "bio_plant_coord",
+          "title": "Chemical Coordination in Plants",
+          "unit": "Plant Physiology",
+          "weight": 2,
+          "searchQuery": "Chemical Coordination Plants"
+        },
+        {
+          "id": "bio_circulatory",
+          "title": "The Circulatory System",
+          "unit": "Human Anatomy & Physiology",
+          "weight": 3,
+          "searchQuery": "Circulatory System"
+        },
+        {
+          "id": "bio_excretory",
+          "title": "The Excretory System",
+          "unit": "Human Anatomy & Physiology",
+          "weight": 2,
+          "searchQuery": "Excretory System"
+        },
+        {
+          "id": "bio_nervous",
+          "title": "The Nervous System",
+          "unit": "Human Anatomy & Physiology",
+          "weight": 3,
+          "searchQuery": "Nervous System"
+        },
+        {
+          "id": "bio_sense_organs",
+          "title": "Sense Organs",
+          "unit": "Human Anatomy & Physiology",
+          "weight": 2,
+          "searchQuery": "Sense Organs"
+        },
+        {
+          "id": "bio_endocrine",
+          "title": "The Endocrine System",
+          "unit": "Human Anatomy & Physiology",
+          "weight": 3,
+          "searchQuery": "Endocrine System"
+        },
+        {
+          "id": "bio_reproductive",
+          "title": "The Reproductive System",
+          "unit": "Human Anatomy & Physiology",
+          "weight": 2,
+          "searchQuery": "Reproductive System"
+        },
+        {
+          "id": "bio_human_evolution",
+          "title": "Human Evolution",
+          "unit": "Population & Environment",
+          "weight": 1,
+          "searchQuery": "Human Evolution"
+        },
+        {
+          "id": "bio_population",
+          "title": "Population",
+          "unit": "Population & Environment",
+          "weight": 1,
+          "searchQuery": "Population Biology"
+        },
+        {
+          "id": "bio_pollution",
+          "title": "Pollution",
+          "unit": "Population & Environment",
+          "weight": 2,
+          "searchQuery": "Pollution Biology"
+        }
+      ]
+    },
+    {
+      "subjectId": "maths",
+      "name": "Mathematics",
+      "shortName": "Maths",
+      "groupId": "maths",
+      "chapters": [
+        {
+          "id": "math_gst",
+          "title": "GST",
+          "unit": "Commercial Mathematics",
+          "weight": 2,
+          "searchQuery": "GST Maths"
+        },
+        {
+          "id": "math_banking",
+          "title": "Banking",
+          "unit": "Commercial Mathematics",
+          "weight": 2,
+          "searchQuery": "Banking Maths"
+        },
+        {
+          "id": "math_shares",
+          "title": "Shares & Dividends",
+          "unit": "Commercial Mathematics",
+          "weight": 2,
+          "searchQuery": "Shares Dividends"
+        },
+        {
+          "id": "math_linear_ineq",
+          "title": "Linear Inequations",
+          "unit": "Algebra",
+          "weight": 2,
+          "searchQuery": "Linear Inequations"
+        },
+        {
+          "id": "math_quadratic",
+          "title": "Quadratic Equations",
+          "unit": "Algebra",
+          "weight": 3,
+          "searchQuery": "Quadratic Equations"
+        },
+        {
+          "id": "math_ratio_prop",
+          "title": "Ratio & Proportion",
+          "unit": "Algebra",
+          "weight": 2,
+          "searchQuery": "Ratio Proportion"
+        },
+        {
+          "id": "math_remainder_factor",
+          "title": "Remainder & Factor Theorem",
+          "unit": "Algebra",
+          "weight": 2,
+          "searchQuery": "Factor Theorem"
+        },
+        {
+          "id": "math_matrices",
+          "title": "Matrices",
+          "unit": "Algebra",
+          "weight": 2,
+          "searchQuery": "Matrices"
+        },
+        {
+          "id": "math_ap_gp",
+          "title": "Arithmetic & Geometric Progressions",
+          "unit": "Algebra",
+          "weight": 3,
+          "searchQuery": "Arithmetic Progression"
+        },
+        {
+          "id": "math_reflection",
+          "title": "Reflection",
+          "unit": "Coordinate Geometry",
+          "weight": 2,
+          "searchQuery": "Reflection Coordinate"
+        },
+        {
+          "id": "math_section_midpoint",
+          "title": "Section & Mid-point Formula",
+          "unit": "Coordinate Geometry",
+          "weight": 2,
+          "searchQuery": "Section Formula"
+        },
+        {
+          "id": "math_eq_line",
+          "title": "Equation of a Line",
+          "unit": "Coordinate Geometry",
+          "weight": 3,
+          "searchQuery": "Equation of a Line"
+        },
+        {
+          "id": "math_similarity",
+          "title": "Similarity",
+          "unit": "Geometry",
+          "weight": 3,
+          "searchQuery": "Similarity Maths"
+        },
+        {
+          "id": "math_loci",
+          "title": "Loci",
+          "unit": "Geometry",
+          "weight": 1,
+          "searchQuery": "Loci Maths"
+        },
+        {
+          "id": "math_circles",
+          "title": "Circles (Tangents & Chords)",
+          "unit": "Geometry",
+          "weight": 3,
+          "searchQuery": "Circles Tangents"
+        },
+        {
+          "id": "math_constructions",
+          "title": "Constructions",
+          "unit": "Geometry",
+          "weight": 2,
+          "searchQuery": "Constructions Maths"
+        },
+        {
+          "id": "math_mensuration",
+          "title": "Mensuration (Cylinder, Cone, Sphere)",
+          "unit": "Mensuration",
+          "weight": 3,
+          "searchQuery": "Mensuration"
+        },
+        {
+          "id": "math_trigonometry",
+          "title": "Trigonometry & Identities",
+          "unit": "Trigonometry",
+          "weight": 3,
+          "searchQuery": "Trigonometry"
+        },
+        {
+          "id": "math_heights_dist",
+          "title": "Heights & Distances",
+          "unit": "Trigonometry",
+          "weight": 2,
+          "searchQuery": "Heights Distances"
+        },
+        {
+          "id": "math_statistics",
+          "title": "Statistics (Mean, Median, Mode, Ogive)",
+          "unit": "Statistics & Probability",
+          "weight": 3,
+          "searchQuery": "Statistics Ogive"
+        },
+        {
+          "id": "math_probability",
+          "title": "Probability",
+          "unit": "Statistics & Probability",
+          "weight": 2,
+          "searchQuery": "Probability Maths"
+        }
+      ]
+    },
+    {
+      "subjectId": "english_lang",
+      "name": "English Language",
+      "shortName": "English Lang",
+      "groupId": "english",
+      "chapters": [
+        {
+          "id": "eng_lang_composition",
+          "title": "Composition (Essays)",
+          "unit": "Writing Skills",
+          "weight": 3,
+          "searchQuery": "English Language Essay"
+        },
+        {
+          "id": "eng_lang_letter",
+          "title": "Letter Writing (Formal & Informal)",
+          "unit": "Writing Skills",
+          "weight": 2,
+          "searchQuery": "Letter Writing English"
+        },
+        {
+          "id": "eng_lang_notice_email",
+          "title": "Notice & E-mail Writing",
+          "unit": "Writing Skills",
+          "weight": 2,
+          "searchQuery": "Notice Email English"
+        },
+        {
+          "id": "eng_lang_comprehension",
+          "title": "Unseen Comprehension",
+          "unit": "Reading & Precis",
+          "weight": 3,
+          "searchQuery": "English Comprehension"
+        },
+        {
+          "id": "eng_lang_grammar",
+          "title": "Functional Grammar (Tenses, Prepositions, Synthesis, Transformation)",
+          "unit": "Grammar",
+          "weight": 3,
+          "searchQuery": "English Grammar"
+        }
+      ]
+    },
+    {
+      "subjectId": "english_lit",
+      "name": "English Literature",
+      "shortName": "English Lit",
+      "groupId": "english",
+      "chapters": [
+        {
+          "id": "eng_lit_jc_act3",
+          "title": "Julius Caesar Act III",
+          "unit": "Drama (Julius Caesar)",
+          "weight": 3,
+          "searchQuery": "Julius Caesar Act 3"
+        },
+        {
+          "id": "eng_lit_jc_act4",
+          "title": "Julius Caesar Act IV",
+          "unit": "Drama (Julius Caesar)",
+          "weight": 3,
+          "searchQuery": "Julius Caesar Act 4"
+        },
+        {
+          "id": "eng_lit_jc_act5",
+          "title": "Julius Caesar Act V",
+          "unit": "Drama (Julius Caesar)",
+          "weight": 3,
+          "searchQuery": "Julius Caesar Act 5"
+        },
+        {
+          "id": "eng_lit_photographer",
+          "title": "With the Photographer",
+          "unit": "Prose (Treasure Chest)",
+          "weight": 2,
+          "searchQuery": "With the Photographer"
+        },
+        {
+          "id": "eng_lit_elevator",
+          "title": "The Elevator",
+          "unit": "Prose (Treasure Chest)",
+          "weight": 2,
+          "searchQuery": "The Elevator"
+        },
+        {
+          "id": "eng_lit_girl_who_can",
+          "title": "The Girl Who Can",
+          "unit": "Prose (Treasure Chest)",
+          "weight": 2,
+          "searchQuery": "The Girl Who Can"
+        },
+        {
+          "id": "eng_lit_pedestrian",
+          "title": "The Pedestrian",
+          "unit": "Prose (Treasure Chest)",
+          "weight": 2,
+          "searchQuery": "The Pedestrian"
+        },
+        {
+          "id": "eng_lit_last_lesson",
+          "title": "The Last Lesson",
+          "unit": "Prose (Treasure Chest)",
+          "weight": 2,
+          "searchQuery": "The Last Lesson"
+        },
+        {
+          "id": "eng_lit_haunted_houses",
+          "title": "Haunted Houses",
+          "unit": "Poetry (Treasure Chest)",
+          "weight": 2,
+          "searchQuery": "Haunted Houses"
+        },
+        {
+          "id": "eng_lit_glove_lions",
+          "title": "The Glove and the Lions",
+          "unit": "Poetry (Treasure Chest)",
+          "weight": 2,
+          "searchQuery": "Glove and the Lions"
+        },
+        {
+          "id": "eng_lit_great_trees",
+          "title": "When Great Trees Fall",
+          "unit": "Poetry (Treasure Chest)",
+          "weight": 2,
+          "searchQuery": "When Great Trees Fall"
+        },
+        {
+          "id": "eng_lit_speck",
+          "title": "A Considerable Speck",
+          "unit": "Poetry (Treasure Chest)",
+          "weight": 2,
+          "searchQuery": "Considerable Speck"
+        },
+        {
+          "id": "eng_lit_power_music",
+          "title": "The Power of Music",
+          "unit": "Poetry (Treasure Chest)",
+          "weight": 2,
+          "searchQuery": "Power of Music"
+        }
+      ]
+    },
+    {
+      "subjectId": "history_civics",
+      "name": "History & Civics",
+      "shortName": "History & Civics",
+      "groupId": "hcg",
+      "chapters": [
+        {
+          "id": "hist_1857",
+          "title": "The First War of Independence (1857)",
+          "unit": "Indian National Movement",
+          "weight": 2,
+          "searchQuery": "First War of Independence 1857"
+        },
+        {
+          "id": "hist_nationalism",
+          "title": "Growth of Nationalism",
+          "unit": "Indian National Movement",
+          "weight": 2,
+          "searchQuery": "Growth of Nationalism"
+        },
+        {
+          "id": "hist_first_second_phase",
+          "title": "First & Second Phase of Indian National Movement",
+          "unit": "Indian National Movement",
+          "weight": 3,
+          "searchQuery": "Indian National Movement"
+        },
+        {
+          "id": "hist_muslim_league",
+          "title": "Muslim League",
+          "unit": "Indian National Movement",
+          "weight": 1,
+          "searchQuery": "Muslim League"
+        },
+        {
+          "id": "hist_gandhi",
+          "title": "Mahatma Gandhi & National Movement",
+          "unit": "Indian National Movement",
+          "weight": 3,
+          "searchQuery": "Mahatma Gandhi History"
+        },
+        {
+          "id": "hist_quit_india",
+          "title": "Quit India Movement",
+          "unit": "Indian National Movement",
+          "weight": 2,
+          "searchQuery": "Quit India Movement"
+        },
+        {
+          "id": "hist_ina",
+          "title": "Forward Bloc & INA",
+          "unit": "Indian National Movement",
+          "weight": 2,
+          "searchQuery": "Forward Bloc INA"
+        },
+        {
+          "id": "hist_independence",
+          "title": "Independence & Partition of India",
+          "unit": "Indian National Movement",
+          "weight": 2,
+          "searchQuery": "Independence Partition"
+        },
+        {
+          "id": "hist_ww1",
+          "title": "First World War",
+          "unit": "Contemporary World",
+          "weight": 2,
+          "searchQuery": "First World War"
+        },
+        {
+          "id": "hist_dictatorships",
+          "title": "Rise of Dictatorships",
+          "unit": "Contemporary World",
+          "weight": 2,
+          "searchQuery": "Rise of Dictatorships"
+        },
+        {
+          "id": "hist_ww2",
+          "title": "Second World War",
+          "unit": "Contemporary World",
+          "weight": 3,
+          "searchQuery": "Second World War"
+        },
+        {
+          "id": "hist_un",
+          "title": "United Nations & Major Agencies",
+          "unit": "Contemporary World",
+          "weight": 3,
+          "searchQuery": "United Nations History"
+        },
+        {
+          "id": "hist_nam",
+          "title": "Non-Aligned Movement",
+          "unit": "Contemporary World",
+          "weight": 1,
+          "searchQuery": "Non-Aligned Movement"
+        },
+        {
+          "id": "civ_parliament",
+          "title": "Union Parliament (Civics)",
+          "unit": "Civics",
+          "weight": 3,
+          "searchQuery": "Union Parliament Civics"
+        },
+        {
+          "id": "civ_president",
+          "title": "President & Vice-President (Civics)",
+          "unit": "Civics",
+          "weight": 2,
+          "searchQuery": "President Civics"
+        },
+        {
+          "id": "civ_pm_cabinet",
+          "title": "Prime Minister & Council of Ministers (Civics)",
+          "unit": "Civics",
+          "weight": 2,
+          "searchQuery": "Prime Minister Civics"
+        },
+        {
+          "id": "civ_judiciary",
+          "title": "Supreme Court, High Courts & Subordinate Courts (Civics)",
+          "unit": "Civics",
+          "weight": 3,
+          "searchQuery": "Supreme Court Civics"
+        }
+      ]
+    },
+    {
+      "subjectId": "geography",
+      "name": "Geography",
+      "shortName": "Geography",
+      "groupId": "hcg",
+      "chapters": [
+        {
+          "id": "geo_topo",
+          "title": "Interpretation of Topographical Maps",
+          "unit": "Map Work",
+          "weight": 3,
+          "searchQuery": "Topographical Maps"
+        },
+        {
+          "id": "geo_india_map",
+          "title": "Map of India",
+          "unit": "Map Work",
+          "weight": 3,
+          "searchQuery": "Map of India Geography"
+        },
+        {
+          "id": "geo_climate",
+          "title": "Climate of India",
+          "unit": "Physical & Resources",
+          "weight": 3,
+          "searchQuery": "Climate of India"
+        },
+        {
+          "id": "geo_soil",
+          "title": "Soil Resources",
+          "unit": "Physical & Resources",
+          "weight": 2,
+          "searchQuery": "Soil Resources"
+        },
+        {
+          "id": "geo_vegetation",
+          "title": "Natural Vegetation",
+          "unit": "Physical & Resources",
+          "weight": 2,
+          "searchQuery": "Natural Vegetation"
+        },
+        {
+          "id": "geo_water",
+          "title": "Water Resources",
+          "unit": "Physical & Resources",
+          "weight": 2,
+          "searchQuery": "Water Resources"
+        },
+        {
+          "id": "geo_minerals",
+          "title": "Mineral & Energy Resources",
+          "unit": "Economy & Infrastructure",
+          "weight": 2,
+          "searchQuery": "Mineral Energy Resources"
+        },
+        {
+          "id": "geo_agriculture",
+          "title": "Agriculture",
+          "unit": "Economy & Infrastructure",
+          "weight": 2,
+          "searchQuery": "Agriculture Geography"
+        },
+        {
+          "id": "geo_industries",
+          "title": "Manufacturing Industries",
+          "unit": "Economy & Infrastructure",
+          "weight": 2,
+          "searchQuery": "Manufacturing Industries"
+        },
+        {
+          "id": "geo_transport",
+          "title": "Transport",
+          "unit": "Economy & Infrastructure",
+          "weight": 2,
+          "searchQuery": "Transport Geography"
+        },
+        {
+          "id": "geo_waste",
+          "title": "Waste Management",
+          "unit": "Economy & Infrastructure",
+          "weight": 2,
+          "searchQuery": "Waste Management"
+        }
+      ]
+    },
+    {
+      "subjectId": "computer",
+      "name": "Computer Applications",
+      "shortName": "Computer",
+      "groupId": "elective",
+      "chapters": [
+        {
+          "id": "comp_revision_ix",
+          "title": "Revision of Class IX Java & OOP",
+          "unit": "Java Foundations",
+          "weight": 2,
+          "searchQuery": "Java OOP Computer"
+        },
+        {
+          "id": "comp_class_basis",
+          "title": "Class as Basis of All Computation",
+          "unit": "Java Foundations",
+          "weight": 2,
+          "searchQuery": "Class Computation Java"
+        },
+        {
+          "id": "comp_methods",
+          "title": "User-Defined Methods",
+          "unit": "Functions & Objects",
+          "weight": 3,
+          "searchQuery": "User Defined Methods Java"
+        },
+        {
+          "id": "comp_constructors",
+          "title": "Constructors",
+          "unit": "Functions & Objects",
+          "weight": 3,
+          "searchQuery": "Constructors Java"
+        },
+        {
+          "id": "comp_library_wrapper",
+          "title": "Library Classes & Wrapper Classes",
+          "unit": "Functions & Objects",
+          "weight": 2,
+          "searchQuery": "Library Wrapper Classes Java"
+        },
+        {
+          "id": "comp_encapsulation",
+          "title": "Encapsulation & Access Specifiers",
+          "unit": "Functions & Objects",
+          "weight": 2,
+          "searchQuery": "Encapsulation Java"
+        },
+        {
+          "id": "comp_arrays",
+          "title": "Arrays (1D & 2D, Searching & Sorting)",
+          "unit": "Data Structures & Strings",
+          "weight": 3,
+          "searchQuery": "Arrays Sorting Java"
+        },
+        {
+          "id": "comp_strings",
+          "title": "String Handling",
+          "unit": "Data Structures & Strings",
+          "weight": 3,
+          "searchQuery": "String Handling Java"
+        }
+      ]
+    },
+    {
+      "subjectId": "second_lang",
+      "name": "Hindi / 2nd Language",
+      "shortName": "2nd Lang",
+      "groupId": "second_lang",
+      "chapters": [
+        {
+          "id": "lang2_essay",
+          "title": "Essay & Composition (Nibandh)",
+          "unit": "Language & Writing",
+          "weight": 3,
+          "searchQuery": "Hindi Essay Nibandh"
+        },
+        {
+          "id": "lang2_letter",
+          "title": "Letter Writing (Patra)",
+          "unit": "Language & Writing",
+          "weight": 2,
+          "searchQuery": "Hindi Letter Patra"
+        },
+        {
+          "id": "lang2_unseen",
+          "title": "Unseen Passage (Apathit Gadyansh)",
+          "unit": "Language & Writing",
+          "weight": 2,
+          "searchQuery": "Hindi Unseen Passage"
+        },
+        {
+          "id": "lang2_grammar",
+          "title": "Grammar (Vyakaran)",
+          "unit": "Language & Writing",
+          "weight": 2,
+          "searchQuery": "Hindi Vyakaran Grammar"
+        },
+        {
+          "id": "lang2_prose",
+          "title": "Prose Chapters (Sahitya Sagar / Ekanki)",
+          "unit": "Literature",
+          "weight": 3,
+          "searchQuery": "Sahitya Sagar Ekanki"
+        },
+        {
+          "id": "lang2_poetry_novel",
+          "title": "Poetry / Novel Chapters",
+          "unit": "Literature",
+          "weight": 3,
+          "searchQuery": "Hindi Poetry Sahitya Sagar"
+        }
+      ]
+    }
+  ]
+}

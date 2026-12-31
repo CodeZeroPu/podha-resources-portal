@@ -285,28 +285,54 @@
       </div>
 
       <!-- Navigation Section Jump Pills -->
-      <nav aria-label="Primary navigation" class="hidden md:flex items-center glass-subtle p-1 rounded-xl text-xs font-medium">
-        <a
-          href="#featuredSection"
-          class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/70 transition-all flex items-center gap-1.5"
-        >
-          <span>Featured Today</span>
-        </a>
-        <a
-          href="#youtubeSearchSection"
-          class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/70 transition-all flex items-center gap-1.5"
-        >
-          <span>Video Lectures</span>
-        </a>
-        <a
-          href="#pdfVaultSection"
-          class="px-3.5 py-1.5 rounded-lg transition-all bg-slate-900 text-white shadow-sm flex items-center gap-1.5"
+      <nav aria-label="Primary navigation" class="hidden md:flex items-center glass-subtle p-1 rounded-xl text-xs font-medium gap-0.5">
+        <button
+          type="button"
+          onclick="switchPortalWorkspace('vault', 'pdfVaultSection')"
+          data-workspace-nav="vault"
+          class="workspace-nav-btn px-3 py-1.5 rounded-lg transition-all bg-slate-900 text-white shadow-sm flex items-center gap-1.5"
         >
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/>
           </svg>
           <span>PDF Vault</span>
-        </a>
+        </button>
+        <button
+          type="button"
+          onclick="switchPortalWorkspace('vault', 'featuredSection')"
+          class="px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/70 transition-all hidden xl:inline-flex items-center gap-1"
+        >
+          <span>Featured</span>
+        </button>
+        <button
+          type="button"
+          onclick="switchPortalWorkspace('vault', 'youtubeSearchSection')"
+          class="px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/70 transition-all hidden xl:inline-flex items-center gap-1"
+        >
+          <span>Videos</span>
+        </button>
+        <button
+          type="button"
+          onclick="switchPortalWorkspace('prep')"
+          data-workspace-nav="prep"
+          class="workspace-nav-btn px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/70 transition-all flex items-center gap-1.5"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+          </svg>
+          <span>Prep Tracker</span>
+        </button>
+        <button
+          type="button"
+          onclick="switchPortalWorkspace('goals')"
+          data-workspace-nav="goals"
+          class="workspace-nav-btn px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/70 transition-all flex items-center gap-1.5"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+          <span>Daily Goals</span>
+        </button>
       </nav>
 
       <!-- Theme Toggle, Study Chat & Optional Google Account Controls -->
@@ -399,12 +425,40 @@
         </div>
       </div>
     </div>
+    <!-- Mobile Workspace Switcher Strip -->
+    <div class="md:hidden border-t border-slate-200/70 bg-white/70 px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto">
+      <button
+        type="button"
+        onclick="switchPortalWorkspace('vault')"
+        data-workspace-nav="vault"
+        class="workspace-nav-btn flex-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold whitespace-nowrap transition text-center"
+      >
+        PDF Vault
+      </button>
+      <button
+        type="button"
+        onclick="switchPortalWorkspace('prep')"
+        data-workspace-nav="prep"
+        class="workspace-nav-btn flex-1 px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 bg-white/80 text-xs font-semibold whitespace-nowrap transition text-center"
+      >
+        Prep Tracker
+      </button>
+      <button
+        type="button"
+        onclick="switchPortalWorkspace('goals')"
+        data-workspace-nav="goals"
+        class="workspace-nav-btn flex-1 px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 bg-white/80 text-xs font-semibold whitespace-nowrap transition text-center"
+      >
+        Daily Goals
+      </button>
+    </div>
   </header>
 
   <!-- ==========================================
        RESOURCE DASHBOARD VIEW
        ========================================== -->
   <main id="dashboardView" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+    <div id="vaultWorkspaceView" class="space-y-6">
 
     <!-- Hero Banner with Live Database Stats -->
     <section class="relative overflow-hidden rounded-3xl glass-panel p-6 sm:p-8">
@@ -953,7 +1007,525 @@
         </button>
       </div>
     </div>
+    </div><!-- /#vaultWorkspaceView -->
+
+    <!-- ==========================================
+         STEP 3A: EXAMGOAL-INSPIRED ICSE PREP TRACKER
+         ========================================== -->
+    <section id="prepTrackerSection" class="hidden space-y-6" aria-label="ICSE Class 10 Prep Tracker">
+      <!-- Dark Technical-Navy Hero Card -->
+      <div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-[#0f1c38] to-indigo-950 text-white p-5 sm:p-7 shadow-xl border border-slate-800/80 space-y-6">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <!-- Left: Subject Title & Controls -->
+          <div class="space-y-2">
+            <div class="flex items-center flex-wrap gap-2">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-[11px] font-semibold">
+                CISCE 2026–27 Syllabus
+              </span>
+              <span id="prepSyncBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-slate-200 text-[11px] font-medium">
+                Saved locally
+              </span>
+            </div>
+            <div class="flex items-center flex-wrap gap-3">
+              <h1 id="prepHeroSubjectTitle" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                Physics
+              </h1>
+              <button
+                id="prepOverviewToggleBtn"
+                type="button"
+                onclick="togglePrepAllSubjectsOverview()"
+                class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition"
+              >
+                All Subjects Overview
+              </button>
+            </div>
+            <p id="prepHeroSubtitle" class="text-xs sm:text-sm text-slate-300">
+              Overall syllabus: 0% complete across 10 ICSE subjects
+            </p>
+          </div>
+
+          <!-- Right: Subject Completion % + CISCE Best-of-5 Predicted % -->
+          <div class="flex flex-wrap items-stretch gap-3">
+            <div class="rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 px-4 py-3 min-w-[140px]">
+              <div class="text-[11px] font-medium text-slate-300">Subject Progress</div>
+              <div class="flex items-baseline gap-1.5 mt-0.5">
+                <span id="prepHeroSubjectPct" class="text-2xl sm:text-3xl font-extrabold text-white">0%</span>
+                <span class="text-xs text-slate-300">complete</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onclick="toggleBestOf5Breakdown()"
+              class="text-left rounded-2xl bg-gradient-to-tr from-indigo-500/30 to-sky-500/25 hover:from-indigo-500/40 hover:to-sky-500/35 border border-sky-300/30 px-4 py-3 min-w-[195px] transition group"
+            >
+              <div class="flex items-center justify-between gap-2 text-[11px] font-semibold text-sky-200">
+                <span>Predicted ICSE (Best of 5)</span>
+                <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-white/15 text-[10px] text-white group-hover:bg-white/25" title="View Best-of-5 Breakdown">i</span>
+              </div>
+              <div class="flex items-baseline gap-2 mt-0.5">
+                <span id="prepHeroPredictedPct" class="text-2xl sm:text-3xl font-extrabold text-emerald-300">18.0%</span>
+                <span id="prepBestOf5ToggleLabel" class="text-[11px] text-sky-200 underline decoration-sky-300/60">Breakdown</span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- 4 ExamGOAL-Style Translucent Stage Tiles -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="rounded-2xl bg-white/10 border border-white/10 p-3.5 space-y-2">
+            <div class="flex items-center justify-between text-xs text-slate-200 font-medium">
+              <span>Textbook &amp; Notes</span>
+              <span id="prepTileTheoryPct" class="font-bold text-white">0%</span>
+            </div>
+            <div class="h-1.5 rounded-full bg-white/15 overflow-hidden">
+              <div id="prepTileTheoryBar" class="h-full rounded-full bg-sky-400 transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="rounded-2xl bg-white/10 border border-white/10 p-3.5 space-y-2">
+            <div class="flex items-center justify-between text-xs text-slate-200 font-medium">
+              <span>Exercises &amp; Practice</span>
+              <span id="prepTilePracticePct" class="font-bold text-white">0%</span>
+            </div>
+            <div class="h-1.5 rounded-full bg-white/15 overflow-hidden">
+              <div id="prepTilePracticeBar" class="h-full rounded-full bg-indigo-400 transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="rounded-2xl bg-white/10 border border-white/10 p-3.5 space-y-2">
+            <div class="flex items-center justify-between text-xs text-slate-200 font-medium">
+              <span>PYQs &amp; Prelims</span>
+              <span id="prepTilePyqPct" class="font-bold text-white">0%</span>
+            </div>
+            <div class="h-1.5 rounded-full bg-white/15 overflow-hidden">
+              <div id="prepTilePyqBar" class="h-full rounded-full bg-amber-400 transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="rounded-2xl bg-white/10 border border-white/10 p-3.5 space-y-2">
+            <div class="flex items-center justify-between text-xs text-slate-200 font-medium">
+              <span>Revision</span>
+              <span id="prepTileRevisionPct" class="font-bold text-white">0%</span>
+            </div>
+            <div class="h-1.5 rounded-full bg-white/15 overflow-hidden">
+              <div id="prepTileRevisionBar" class="h-full rounded-full bg-emerald-400 transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Expandable CISCE Best-of-5 Predictor Breakdown Panel -->
+      <div id="bestOf5BreakdownPanel" class="hidden glass-panel rounded-3xl p-5 sm:p-6 space-y-5 border border-indigo-200/80">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/80 pb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-base sm:text-lg font-extrabold text-slate-900">CISCE Best-of-5 Predicted Board Percentage</h2>
+              <span id="bestOf5PanelTotalPct" class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-extrabold">18.0%</span>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Estimate based on syllabus readiness &amp; CISCE Best-of-5 rule (English compulsory + highest 4 remaining subject groups).
+            </p>
+          </div>
+          <button
+            type="button"
+            onclick="toggleBestOf5Breakdown(false)"
+            class="self-start sm:self-center px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 transition"
+          >
+            Hide Breakdown
+          </button>
+        </div>
+
+        <!-- Predictor Settings Controls -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="glass-subtle rounded-2xl p-3.5 space-y-2">
+            <div class="flex items-center justify-between text-xs font-semibold text-slate-700">
+              <label for="prepInternalMarksSlider">Expected Internal Marks</label>
+              <span id="prepInternalMarksLabel" class="font-mono font-bold text-indigo-700">18 / 20</span>
+            </div>
+            <input
+              id="prepInternalMarksSlider"
+              type="range"
+              min="14"
+              max="20"
+              step="1"
+              value="18"
+              oninput="updatePrepSetting('internalMarks', Number(this.value))"
+              class="w-full accent-indigo-600 cursor-pointer"
+            >
+          </div>
+
+          <div class="glass-subtle rounded-2xl p-3.5 flex items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-semibold text-slate-800">Include 2nd Language</div>
+              <div class="text-[11px] text-slate-500">Include Hindi / 2nd Lang in Best-of-5 pool</div>
+            </div>
+            <label class="inline-flex items-center cursor-pointer">
+              <input
+                id="prepIncludeSecondLangToggle"
+                type="checkbox"
+                checked
+                onchange="updatePrepSetting('includeSecondLang', this.checked)"
+                class="w-4 h-4 rounded accent-indigo-600 cursor-pointer"
+              >
+            </label>
+          </div>
+
+          <div class="glass-subtle rounded-2xl p-3.5 space-y-1">
+            <label for="prepElectiveNameInput" class="block text-xs font-semibold text-slate-700">Group III Elective Name</label>
+            <input
+              id="prepElectiveNameInput"
+              type="text"
+              maxlength="40"
+              value="Computer Applications"
+              onchange="updatePrepSetting('electiveName', this.value)"
+              placeholder="e.g. Computer Applications"
+              class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 focus:border-indigo-500 outline-none text-xs text-slate-900"
+            >
+          </div>
+        </div>
+
+        <!-- 6 CISCE Subject Groups Grid -->
+        <div id="bestOf5GroupsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+
+        <!-- Top 3 Fastest Score Boosters -->
+        <div class="rounded-2xl bg-amber-50/80 border border-amber-200/80 p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-xs sm:text-sm font-bold text-amber-950">Top 3 Fastest Score Boosters</h3>
+              <p class="text-[11px] text-amber-800">High-weightage Doubtful or Revision Needed chapters in your counted Best-of-5 groups</p>
+            </div>
+          </div>
+          <div id="fastestScoreBoostersList" class="grid grid-cols-1 md:grid-cols-3 gap-2.5"></div>
+        </div>
+      </div>
+
+      <!-- Subject Tabs + Status Filter Pills + Chapter Search -->
+      <div class="glass-panel rounded-3xl p-4 sm:p-5 space-y-4">
+        <!-- Scrollable Subject Tabs -->
+        <div id="prepSubjectTabs" class="flex items-center gap-2 overflow-x-auto pb-1 custom-scrollbar"></div>
+
+        <!-- Status Filter Pills & Chapter Search -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-1 border-t border-slate-200/70">
+          <div id="prepStatusFilterPills" class="flex items-center gap-1.5 flex-wrap"></div>
+
+          <div class="relative w-full lg:w-72 shrink-0">
+            <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+            <input
+              id="prepChapterSearchInput"
+              type="text"
+              placeholder="Filter chapters..."
+              oninput="handlePrepChapterSearch(this.value)"
+              class="w-full pl-9 pr-3 py-2 rounded-xl bg-white/90 border border-slate-200/90 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none text-xs text-slate-900"
+            >
+          </div>
+        </div>
+      </div>
+
+      <!-- All Subjects Overview Grid (Shown when toggled) -->
+      <div id="prepAllSubjectsOverviewGrid" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+      <!-- Unit-Grouped Chapter Cards Container -->
+      <div id="prepChaptersContainer" class="space-y-6"></div>
+    </section>
+
+    <!-- ==========================================
+         STEP 3B: DAILY GOALS CHECKLIST & STREAK
+         ========================================== -->
+    <section id="dailyGoalsSection" class="hidden space-y-6" aria-label="Daily Study Goals">
+      <!-- Header Progress Card -->
+      <div class="glass-panel rounded-3xl p-5 sm:p-7 space-y-5">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <!-- Left: Circular Ring + Progress Summary -->
+          <div class="flex items-center gap-5">
+            <div class="relative w-24 h-24 shrink-0">
+              <svg class="w-24 h-24 -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
+                <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(148, 163, 184, 0.22)" stroke-width="10"></circle>
+                <circle
+                  id="dailyGoalRingCircle"
+                  cx="50"
+                  cy="50"
+                  r="42"
+                  fill="none"
+                  stroke="#4f46e5"
+                  stroke-width="10"
+                  stroke-linecap="round"
+                  stroke-dasharray="263.89"
+                  stroke-dashoffset="263.89"
+                  class="transition-all duration-300"
+                ></circle>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center">
+                <span id="dailyGoalRingPct" class="text-xl font-extrabold text-slate-900">0%</span>
+                <span class="text-[10px] font-semibold text-slate-500">Today</span>
+              </div>
+            </div>
+
+            <div class="space-y-1.5 min-w-0">
+              <div class="flex items-center flex-wrap gap-2">
+                <span id="dailyGoalsDateLabel" class="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-2.5 py-0.5 rounded-full">Today</span>
+                <span id="dailyGoalStreakBadge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+                  0-day streak
+                </span>
+                <span id="goalsSyncBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-medium">
+                  Saved locally
+                </span>
+              </div>
+              <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Daily Study Goals</h1>
+              <p id="dailyGoalSummaryText" class="text-xs sm:text-sm text-slate-600 font-medium">
+                0% — 0 of 0 goals completed
+              </p>
+              <div class="w-full max-w-sm h-2 rounded-full bg-slate-200/80 overflow-hidden pt-0">
+                <div id="dailyGoalLinearBar" class="h-full rounded-full bg-gradient-to-r from-indigo-600 to-emerald-500 transition-all duration-300" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Last 7 Days Bar Strip -->
+          <div class="glass-subtle rounded-2xl p-4 w-full lg:w-72 shrink-0 space-y-2">
+            <div class="flex items-center justify-between text-[11px] font-bold text-slate-700">
+              <span>Last 7 Days</span>
+              <span class="text-slate-500 font-medium">Completion %</span>
+            </div>
+            <div id="dailyGoalsWeekBars" class="grid grid-cols-7 gap-2 items-end h-16 pt-2"></div>
+          </div>
+        </div>
+
+        <!-- Move Unfinished from Yesterday Banner -->
+        <div id="yesterdayGoalsBanner" class="hidden rounded-2xl bg-indigo-50/90 border border-indigo-200/90 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="text-xs text-indigo-950 font-medium">
+            <strong id="yesterdayUnfinishedCount">0</strong> unfinished goal(s) left from yesterday. Carry them into today's list?
+          </div>
+          <button
+            type="button"
+            onclick="moveUnfinishedFromYesterday()"
+            class="self-start sm:self-center px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition shadow-sm shrink-0"
+          >
+            Move Unfinished from Yesterday
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Add Composer + Presets -->
+      <div class="glass-panel rounded-3xl p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <input
+            id="dailyGoalInput"
+            type="text"
+            maxlength="140"
+            placeholder="Add a focused study goal for today (e.g., Revise Calorimetry numericals)..."
+            onkeydown="if (event.key === 'Enter') { event.preventDefault(); addDailyGoalFromInput(); }"
+            class="flex-1 px-4 py-2.5 rounded-xl bg-white border border-slate-200/90 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none text-sm text-slate-900"
+          >
+          <select
+            id="dailyGoalSubjectSelect"
+            aria-label="Goal Subject"
+            class="px-3.5 py-2.5 rounded-xl bg-white border border-slate-200/90 focus:border-indigo-500 outline-none text-xs font-semibold text-slate-700"
+          >
+            <option value="General">General</option>
+            <option value="Maths">Maths</option>
+            <option value="Physics">Physics</option>
+            <option value="Chemistry">Chemistry</option>
+            <option value="Biology">Biology</option>
+            <option value="English">English</option>
+            <option value="HCG">HCG</option>
+            <option value="Computer">Computer</option>
+            <option value="2nd Lang">2nd Lang</option>
+          </select>
+          <button
+            type="button"
+            onclick="addDailyGoalFromInput()"
+            class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold transition shadow-sm shrink-0"
+          >
+            Add Goal
+          </button>
+        </div>
+
+        <!-- Quick Preset Chips & Pull Weak Chapters -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="text-[11px] font-semibold text-slate-500">Quick add:</span>
+          <button
+            type="button"
+            onclick="addDailyGoal('Solve 1 Prelim Paper', 'General')"
+            class="px-3 py-1 rounded-xl bg-white/90 hover:bg-indigo-50 border border-slate-200/90 hover:border-indigo-300 text-xs font-semibold text-slate-700 transition"
+          >
+            + Solve 1 Prelim Paper
+          </button>
+          <button
+            type="button"
+            onclick="addDailyGoal('Revise 1 Chapter Notes', 'General')"
+            class="px-3 py-1 rounded-xl bg-white/90 hover:bg-indigo-50 border border-slate-200/90 hover:border-indigo-300 text-xs font-semibold text-slate-700 transition"
+          >
+            + Revise 1 Chapter Notes
+          </button>
+          <button
+            type="button"
+            onclick="addDailyGoal('15 Maths PYQs', 'Maths')"
+            class="px-3 py-1 rounded-xl bg-white/90 hover:bg-indigo-50 border border-slate-200/90 hover:border-indigo-300 text-xs font-semibold text-slate-700 transition"
+          >
+            + 15 Maths PYQs
+          </button>
+          <button
+            type="button"
+            onclick="pullWeakChaptersIntoGoals()"
+            class="px-3 py-1 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-xs font-semibold transition"
+          >
+            + Pull Weak Chapters
+          </button>
+        </div>
+      </div>
+
+      <!-- Checklist Card -->
+      <div class="glass-panel rounded-3xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-3">
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="setDailyGoalsFilter('all')" data-goal-filter="all" class="goal-filter-btn px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold transition">All</button>
+            <button type="button" onclick="setDailyGoalsFilter('pending')" data-goal-filter="pending" class="goal-filter-btn px-3 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 text-xs font-semibold transition">Pending</button>
+            <button type="button" onclick="setDailyGoalsFilter('completed')" data-goal-filter="completed" class="goal-filter-btn px-3 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 text-xs font-semibold transition">Completed</button>
+          </div>
+          <button
+            type="button"
+            onclick="clearCompletedDailyGoals()"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
+          >
+            Clear Completed
+          </button>
+        </div>
+
+        <div id="dailyGoalsList" class="space-y-2.5"></div>
+      </div>
+    </section>
   </main>
+
+  <!-- ==========================================
+       EXAMGOAL-STYLE UPDATE CHAPTER PROGRESS MODAL
+       ========================================== -->
+  <div id="chapterProgressModal" class="hidden fixed inset-0 z-50 glass-modal-backdrop flex items-center justify-center p-3 sm:p-5" role="dialog" aria-modal="true" aria-labelledby="chapterModalTitle">
+    <div class="absolute inset-0" onclick="closeChapterProgressModal()"></div>
+    <div class="relative w-full max-w-lg glass-modal rounded-3xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div class="px-5 py-4 border-b border-slate-200/80 bg-white/80 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div id="chapterModalSubject" class="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Physics</div>
+          <h3 id="chapterModalTitle" class="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">Chapter Title</h3>
+        </div>
+        <button
+          type="button"
+          onclick="closeChapterProgressModal()"
+          aria-label="Close Progress Modal"
+          class="p-1.5 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition shrink-0"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto custom-scrollbar space-y-5">
+        <!-- Live Completion + Revision Stepper -->
+        <div class="flex flex-wrap items-center justify-between gap-3 glass-subtle rounded-2xl p-3.5">
+          <div>
+            <div class="text-[11px] font-semibold text-slate-500">Weighted Completion</div>
+            <div id="chapterModalComputedPct" class="text-2xl font-extrabold text-slate-900">0%</div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold text-slate-700">Times Revised:</span>
+            <div class="inline-flex items-center rounded-xl bg-white border border-slate-200 overflow-hidden">
+              <button type="button" onclick="stepChapterModalRevisions(-1)" class="px-2.5 py-1 text-sm font-bold text-slate-700 hover:bg-slate-100 transition">&minus;</button>
+              <span id="chapterModalRevisionsValue" class="px-2.5 py-1 text-xs font-mono font-bold text-slate-900 min-w-[28px] text-center">0</span>
+              <button type="button" onclick="stepChapterModalRevisions(1)" class="px-2.5 py-1 text-sm font-bold text-slate-700 hover:bg-slate-100 transition">+</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Status Override Selector -->
+        <div class="space-y-1.5">
+          <label for="chapterModalStatusSelect" class="block text-xs font-bold text-slate-800">Chapter Status</label>
+          <select
+            id="chapterModalStatusSelect"
+            onchange="onChapterModalStatusChange(this.value)"
+            class="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 focus:border-indigo-500 outline-none text-xs font-semibold text-slate-800"
+          >
+            <option value="not_started">Not Started</option>
+            <option value="in_progress">In Progress</option>
+            <option value="doubtful">Doubtful (Needs Clarification)</option>
+            <option value="revision">Revision Needed</option>
+            <option value="completed">Completed</option>
+          </select>
+        </div>
+
+        <!-- 4 Weighted Stage Sliders -->
+        <div class="space-y-4">
+          <!-- Textbook & Notes (35%) -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-slate-800">Textbook &amp; Notes <span class="text-slate-400 font-medium">(35%)</span></span>
+              <div class="flex items-center gap-2">
+                <span id="sliderLabelTheory" class="font-mono font-bold text-indigo-700">0%</span>
+                <button type="button" onclick="setChapterModalSlider('theory', 100)" class="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 underline">Mark as done</button>
+              </div>
+            </div>
+            <input id="sliderInputTheory" type="range" min="0" max="100" step="10" value="0" oninput="onChapterModalSliderInput('theory', this.value)" class="w-full accent-indigo-600 cursor-pointer">
+          </div>
+
+          <!-- Exercises & Practice (25%) -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-slate-800">Exercises &amp; Practice <span class="text-slate-400 font-medium">(25%)</span></span>
+              <div class="flex items-center gap-2">
+                <span id="sliderLabelPractice" class="font-mono font-bold text-indigo-700">0%</span>
+                <button type="button" onclick="setChapterModalSlider('practice', 100)" class="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 underline">Mark as done</button>
+              </div>
+            </div>
+            <input id="sliderInputPractice" type="range" min="0" max="100" step="10" value="0" oninput="onChapterModalSliderInput('practice', this.value)" class="w-full accent-indigo-600 cursor-pointer">
+          </div>
+
+          <!-- PYQs & Prelim Papers (25%) -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-slate-800">PYQs &amp; Prelim Papers <span class="text-slate-400 font-medium">(25%)</span></span>
+              <div class="flex items-center gap-2">
+                <span id="sliderLabelPyq" class="font-mono font-bold text-indigo-700">0%</span>
+                <button type="button" onclick="setChapterModalSlider('pyq', 100)" class="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 underline">Mark as done</button>
+              </div>
+            </div>
+            <input id="sliderInputPyq" type="range" min="0" max="100" step="10" value="0" oninput="onChapterModalSliderInput('pyq', this.value)" class="w-full accent-indigo-600 cursor-pointer">
+          </div>
+
+          <!-- Revision (15%) -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-slate-800">Revision <span class="text-slate-400 font-medium">(15%)</span></span>
+              <div class="flex items-center gap-2">
+                <span id="sliderLabelRevision" class="font-mono font-bold text-indigo-700">0%</span>
+                <button type="button" onclick="setChapterModalSlider('revision', 100)" class="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 underline">Mark as done</button>
+              </div>
+            </div>
+            <input id="sliderInputRevision" type="range" min="0" max="100" step="10" value="0" oninput="onChapterModalSliderInput('revision', this.value)" class="w-full accent-indigo-600 cursor-pointer">
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-slate-200/80 bg-white/80 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onclick="closeChapterProgressModal()"
+          class="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 transition"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onclick="saveChapterProgressModal()"
+          class="px-5 py-2 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold transition shadow-sm"
+        >
+          Save Progress
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- ==========================================
        SECURE CANVAS-BASED PDF VIEWER MODAL
@@ -1258,6 +1830,44 @@
         </button>
       </div>
 
+      <!-- Compact Live Prep & Daily Goals Summary Strip -->
+      <div class="px-5 py-3 border-b border-slate-200/70 bg-gradient-to-r from-indigo-50/70 via-white/70 to-emerald-50/70">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+          <div class="rounded-xl bg-white/90 border border-slate-200/80 px-2.5 py-2">
+            <div id="dashSummaryBestOf5" class="text-sm font-extrabold text-emerald-700">18.0%</div>
+            <div class="text-[10px] font-semibold text-slate-500">Best-of-5 Pred.</div>
+          </div>
+          <div class="rounded-xl bg-white/90 border border-slate-200/80 px-2.5 py-2">
+            <div id="dashSummarySyllabusPct" class="text-sm font-extrabold text-indigo-700">0%</div>
+            <div class="text-[10px] font-semibold text-slate-500">Overall Syllabus</div>
+          </div>
+          <div class="rounded-xl bg-white/90 border border-slate-200/80 px-2.5 py-2">
+            <div id="dashSummaryWeakCount" class="text-sm font-extrabold text-rose-600">0</div>
+            <div class="text-[10px] font-semibold text-slate-500">Doubt / Revise</div>
+          </div>
+          <div class="rounded-xl bg-white/90 border border-slate-200/80 px-2.5 py-2">
+            <div id="dashSummaryGoalsPct" class="text-sm font-extrabold text-sky-700">0%</div>
+            <div class="text-[10px] font-semibold text-slate-500">Today's Goals</div>
+          </div>
+        </div>
+        <div class="flex items-center justify-end gap-2 mt-2">
+          <button
+            type="button"
+            onclick="closeStudentDashboard(); switchPortalWorkspace('prep');"
+            class="px-3 py-1 rounded-lg bg-slate-900 hover:bg-indigo-600 text-white text-[11px] font-semibold transition"
+          >
+            Open Prep Tracker &rarr;
+          </button>
+          <button
+            type="button"
+            onclick="closeStudentDashboard(); switchPortalWorkspace('goals');"
+            class="px-3 py-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-semibold transition"
+          >
+            Daily Goals &rarr;
+          </button>
+        </div>
+      </div>
+
       <!-- Dashboard Tabs -->
       <div class="px-5 pt-3 pb-2 border-b border-slate-200/70 bg-white/50 flex items-center gap-2 overflow-x-auto">
         <button
@@ -1491,7 +2101,10 @@
     const STORAGE_KEYS = {
       THEME: 'podha_theme_mode',
       BOOKMARKS: 'podha_bookmarked_pdfs',
-      RECENT: 'podha_recent_pdfs'
+      RECENT: 'podha_recent_pdfs',
+      PREP_PROGRESS: 'podha_prep_progress_v1',
+      PREP_SETTINGS: 'podha_prep_settings_v1',
+      DAILY_GOALS: 'podha_daily_goals_v1'
     };
 
     let PUBLIC_CONFIG = {
@@ -3357,6 +3970,9 @@
 
       if (isNewSessionUser) {
         await hydrateCloudBookmarksAndRecents(user.id);
+        if (typeof hydratePrepAndGoalsFromCloud === 'function') {
+          await hydratePrepAndGoalsFromCloud(user.id);
+        }
         // Refresh chat message controls if drawer is currently open (e.g. MOD buttons)
         if (isStudyChatOpen()) {
           await loadAndSubscribeChatRoom(activeChatRoom);
@@ -3373,6 +3989,13 @@
       chatMutedUserIds = new Set();
       localBookmarksMergedForUser = null;
       updateCommunityAuthUI();
+
+      if (typeof updatePrepSyncIndicator === 'function') {
+        updatePrepSyncIndicator('Saved locally');
+      }
+      if (typeof updateGoalsSyncIndicator === 'function') {
+        updateGoalsSyncIndicator('Saved locally');
+      }
 
       if (wasSignedIn) {
         loadSavedLibraryState();
@@ -3537,6 +4160,9 @@
       document.body.classList.add('overflow-hidden');
       updateDashboardProfileUI();
       renderStudentDashboardLists();
+      if (typeof updateDashboardPrepGoalsSummary === 'function') {
+        updateDashboardPrepGoalsSummary();
+      }
       switchDashboardTab(initialTab);
     }
 
@@ -4265,6 +4891,1681 @@
     });
 
     // ========================================================
+    // 11E. STEP 3 — ICSE PREP TRACKER, CISCE BEST-OF-5 & DAILY GOALS
+    // ========================================================
+    let activePortalWorkspace = 'vault';
+    let ICSE_SYLLABUS = null;
+    let PREP_PROGRESS = {};
+    let PREP_SETTINGS = {
+      internalMarks: 18,
+      includeSecondLang: true,
+      electiveName: 'Computer Applications'
+    };
+    let activePrepSubjectId = 'physics';
+    let activePrepStatusFilter = 'all';
+    let prepChapterSearchQuery = '';
+    let prepShowAllSubjectsOverview = false;
+    let prepBestOf5Expanded = false;
+    let editingChapterState = null;
+
+    let DAILY_GOALS_BY_DATE = {};
+    let activeDailyGoalsFilter = 'all';
+
+    let prepCloudSyncTimer = null;
+    let goalsCloudSyncTimers = new Map();
+
+    const PREP_STAGE_WEIGHTS = { theory: 0.35, practice: 0.25, pyq: 0.25, revision: 0.15 };
+
+    function getDateOffsetKey(daysOffset = 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + daysOffset);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function clampStagePercent(val) {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return 0;
+      return Math.max(0, Math.min(100, Math.round(n)));
+    }
+
+    function normalizeChapterProgress(entry) {
+      if (!entry || typeof entry !== 'object') {
+        return {
+          status: 'not_started',
+          theory: 0,
+          practice: 0,
+          pyq: 0,
+          revision: 0,
+          timesRevised: 0,
+          updatedAt: 0
+        };
+      }
+      const allowed = ['not_started', 'in_progress', 'doubtful', 'revision', 'completed'];
+      const status = allowed.includes(entry.status) ? entry.status : 'not_started';
+      return {
+        status,
+        theory: clampStagePercent(entry.theory),
+        practice: clampStagePercent(entry.practice),
+        pyq: clampStagePercent(entry.pyq),
+        revision: clampStagePercent(entry.revision),
+        timesRevised: Math.max(0, Math.min(99, parseInt(entry.timesRevised, 10) || 0)),
+        updatedAt: Number(entry.updatedAt) || 0
+      };
+    }
+
+    function computeChapterCompletion(entry) {
+      const p = normalizeChapterProgress(entry);
+      return Math.round(
+        p.theory * PREP_STAGE_WEIGHTS.theory +
+        p.practice * PREP_STAGE_WEIGHTS.practice +
+        p.pyq * PREP_STAGE_WEIGHTS.pyq +
+        p.revision * PREP_STAGE_WEIGHTS.revision
+      );
+    }
+
+    function computeChapterTheoryMastery(entry) {
+      const p = normalizeChapterProgress(entry);
+      const stagePct = computeChapterCompletion(p);
+      if (p.status === 'completed') {
+        return Math.max(0.88, Math.min(0.98, 0.94 * (0.5 + 0.5 * (stagePct / 100))));
+      }
+      if (p.status === 'revision') {
+        const revBonus = Math.min(0.06, p.timesRevised * 0.02);
+        const stageAdj = ((stagePct - 50) / 100) * 0.06;
+        return Math.max(0.66, Math.min(0.84, 0.74 + revBonus + stageAdj));
+      }
+      if (p.status === 'doubtful') {
+        return 0.45;
+      }
+      if (p.status === 'in_progress') {
+        return (stagePct / 100) * 0.85;
+      }
+      return 0;
+    }
+
+    /**
+     * Pure CISCE Best-of-5 Predicted Board Percentage calculator.
+     * - Always includes English (even if English is the lowest score).
+     * - Selects the highest 4 remaining active CISCE groups; drops the lowest 6th group.
+     * - Surfaces top 3 Fastest Score Boosters (high-weightage Doubtful/Revision chapters in counted groups).
+     */
+    function computeCisceBestOf5Prediction(syllabus, progressMap, settings) {
+      const safeSettings = {
+        internalMarks: Math.max(14, Math.min(20, Number((settings && settings.internalMarks) ?? 18) || 18)),
+        includeSecondLang: settings && settings.includeSecondLang !== undefined ? Boolean(settings.includeSecondLang) : true,
+        electiveName: String((settings && settings.electiveName) || 'Computer Applications').trim() || 'Computer Applications'
+      };
+
+      if (!syllabus || !Array.isArray(syllabus.subjects) || !Array.isArray(syllabus.groups)) {
+        return {
+          predictedPercentage: Number(safeSettings.internalMarks.toFixed(1)),
+          overallSyllabusPercent: 0,
+          doubtfulAndRevisionCount: 0,
+          subjectScores: {},
+          groups: [],
+          boosters: []
+        };
+      }
+
+      const subjectScores = {};
+      let totalChapters = 0;
+      let sumCompletion = 0;
+      let doubtfulAndRevisionCount = 0;
+
+      syllabus.subjects.forEach(subj => {
+        const chapters = Array.isArray(subj.chapters) ? subj.chapters : [];
+        let weightSum = 0;
+        let masteryWeightedSum = 0;
+        let subjCompletionSum = 0;
+
+        chapters.forEach(ch => {
+          const entry = normalizeChapterProgress(progressMap && progressMap[ch.id]);
+          const w = Math.max(1, Number(ch.weight) || 1);
+          weightSum += w;
+          masteryWeightedSum += computeChapterTheoryMastery(entry) * w;
+          const pct = computeChapterCompletion(entry);
+          subjCompletionSum += pct;
+          sumCompletion += pct;
+          totalChapters += 1;
+          if (entry.status === 'doubtful' || entry.status === 'revision') {
+            doubtfulAndRevisionCount += 1;
+          }
+        });
+
+        const avgMastery = weightSum > 0 ? (masteryWeightedSum / weightSum) : 0;
+        const predictedScore = Math.min(100, Number((safeSettings.internalMarks + avgMastery * 80).toFixed(1)));
+        const completionPct = chapters.length > 0 ? Math.round(subjCompletionSum / chapters.length) : 0;
+
+        subjectScores[subj.subjectId] = {
+          subjectId: subj.subjectId,
+          name: subj.subjectId === 'computer' ? safeSettings.electiveName : subj.name,
+          predictedScore,
+          completionPct
+        };
+      });
+
+      const activeGroups = syllabus.groups
+        .filter(g => safeSettings.includeSecondLang || g.id !== 'second_lang')
+        .map(g => {
+          const memberIds = Array.isArray(g.subjectIds) ? g.subjectIds : [];
+          const memberScores = memberIds
+            .map(id => subjectScores[id])
+            .filter(Boolean);
+          const avgScore = memberScores.length > 0
+            ? Number((memberScores.reduce((acc, s) => acc + s.predictedScore, 0) / memberScores.length).toFixed(1))
+            : safeSettings.internalMarks;
+          const avgCompletion = memberScores.length > 0
+            ? Math.round(memberScores.reduce((acc, s) => acc + s.completionPct, 0) / memberScores.length)
+            : 0;
+          return {
+            id: g.id,
+            label: g.id === 'elective' ? safeSettings.electiveName : g.label,
+            compulsory: Boolean(g.compulsory),
+            subjectIds: memberIds,
+            score: avgScore,
+            completionPct: avgCompletion,
+            counted: false,
+            dropped: false
+          };
+        });
+
+      const englishGroup = activeGroups.find(g => g.compulsory || g.id === 'english');
+      const electives = activeGroups.filter(g => g !== englishGroup);
+      const rankedElectives = electives.slice().sort((a, b) => b.score - a.score);
+
+      if (englishGroup) {
+        englishGroup.counted = true;
+      }
+      rankedElectives.forEach((g, idx) => {
+        if (idx < 4) {
+          g.counted = true;
+        } else {
+          g.counted = false;
+          g.dropped = true;
+        }
+      });
+
+      const countedGroups = activeGroups.filter(g => g.counted);
+      const predictedPercentage = countedGroups.length > 0
+        ? Number((countedGroups.reduce((acc, g) => acc + g.score, 0) / countedGroups.length).toFixed(1))
+        : Number(safeSettings.internalMarks.toFixed(1));
+
+      // Top 3 Fastest Score Boosters across counted Best-of-5 subjects
+      const countedSubjectIds = new Set();
+      countedGroups.forEach(g => g.subjectIds.forEach(id => countedSubjectIds.add(id)));
+
+      const boosters = [];
+      syllabus.subjects.forEach(subj => {
+        if (!countedSubjectIds.has(subj.subjectId)) return;
+        const subjectLabel = subj.subjectId === 'computer' ? safeSettings.electiveName : subj.name;
+        (subj.chapters || []).forEach(ch => {
+          const entry = normalizeChapterProgress(progressMap && progressMap[ch.id]);
+          if (entry.status === 'doubtful' || entry.status === 'revision') {
+            const masteryGap = Math.max(0.1, 0.94 - computeChapterTheoryMastery(entry));
+            const priorityScore = (Number(ch.weight) || 1) * masteryGap;
+            boosters.push({
+              chapterId: ch.id,
+              title: ch.title,
+              subjectId: subj.subjectId,
+              subjectName: subjectLabel,
+              status: entry.status,
+              weight: Number(ch.weight) || 1,
+              priorityScore
+            });
+          }
+        });
+      });
+      boosters.sort((a, b) => b.priorityScore - a.priorityScore);
+
+      return {
+        predictedPercentage,
+        overallSyllabusPercent: totalChapters > 0 ? Math.round(sumCompletion / totalChapters) : 0,
+        doubtfulAndRevisionCount,
+        subjectScores,
+        groups: activeGroups,
+        boosters: boosters.slice(0, 3)
+      };
+    }
+
+    /**
+     * Pure Daily Goals completion math — handles 0/0, partial, and 100% with zero NaN.
+     */
+    function computeDailyGoalStats(goalsArray) {
+      const list = Array.isArray(goalsArray) ? goalsArray : [];
+      const total = list.length;
+      const completed = total > 0 ? list.filter(g => g && g.done === true).length : 0;
+      const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+      return { total, completed, percent };
+    }
+
+    function computeDailyGoalStreak(goalsByDate, todayKey = getDateOffsetKey(0)) {
+      if (!goalsByDate || typeof goalsByDate !== 'object') return 0;
+      const hasCompleted = (key) => {
+        const list = goalsByDate[key];
+        return Array.isArray(list) && list.some(g => g && g.done === true);
+      };
+
+      const startOffset = hasCompleted(todayKey) ? 0 : -1;
+      let streak = 0;
+      for (let i = startOffset; i >= -365; i--) {
+        const d = new Date(todayKey + 'T12:00:00');
+        d.setDate(d.getDate() + i);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        if (hasCompleted(key)) {
+          streak += 1;
+        } else {
+          break;
+        }
+      }
+      return streak;
+    }
+
+    // --- Workspace Navigation ---
+    function switchPortalWorkspace(mode, scrollTargetId = null) {
+      const normalized = (mode === 'prep' || mode === 'goals') ? mode : 'vault';
+      activePortalWorkspace = normalized;
+
+      const vaultEl = document.getElementById('vaultWorkspaceView');
+      const prepEl = document.getElementById('prepTrackerSection');
+      const goalsEl = document.getElementById('dailyGoalsSection');
+
+      if (vaultEl) vaultEl.classList.toggle('hidden', normalized !== 'vault');
+      if (prepEl) prepEl.classList.toggle('hidden', normalized !== 'prep');
+      if (goalsEl) goalsEl.classList.toggle('hidden', normalized !== 'goals');
+
+      document.querySelectorAll('.workspace-nav-btn').forEach(btn => {
+        const isActive = btn.getAttribute('data-workspace-nav') === normalized;
+        btn.classList.toggle('bg-slate-900', isActive);
+        btn.classList.toggle('text-white', isActive);
+        btn.classList.toggle('shadow-sm', isActive);
+        btn.classList.toggle('text-slate-600', !isActive);
+      });
+
+      if (normalized === 'prep') {
+        renderPrepTracker();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (normalized === 'goals') {
+        renderDailyGoalsView();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (scrollTargetId) {
+        setTimeout(() => {
+          const el = document.getElementById(scrollTargetId);
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 40);
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+
+    function jumpFromChapterToPdfVault(searchQuery) {
+      switchPortalWorkspace('vault', 'pdfVaultSection');
+      const input = document.getElementById('searchInput');
+      if (input) {
+        input.value = searchQuery || '';
+        handleSearchInput(searchQuery || '');
+      }
+      showToast(`Searching PDF Vault for "${searchQuery}"`);
+    }
+
+    // --- LocalStorage & Syllabus Loader ---
+    function loadLocalPrepAndGoalsState() {
+      try {
+        const rawProgress = JSON.parse(localStorage.getItem(STORAGE_KEYS.PREP_PROGRESS) || '{}');
+        if (rawProgress && typeof rawProgress === 'object' && !Array.isArray(rawProgress)) {
+          PREP_PROGRESS = rawProgress;
+        }
+      } catch (_) {
+        PREP_PROGRESS = {};
+      }
+
+      try {
+        const rawSettings = JSON.parse(localStorage.getItem(STORAGE_KEYS.PREP_SETTINGS) || '{}');
+        if (rawSettings && typeof rawSettings === 'object') {
+          PREP_SETTINGS = {
+            internalMarks: Math.max(14, Math.min(20, Number(rawSettings.internalMarks ?? 18) || 18)),
+            includeSecondLang: rawSettings.includeSecondLang !== undefined ? Boolean(rawSettings.includeSecondLang) : true,
+            electiveName: String(rawSettings.electiveName || 'Computer Applications').trim() || 'Computer Applications'
+          };
+        }
+      } catch (_) {}
+
+      try {
+        const rawGoals = JSON.parse(localStorage.getItem(STORAGE_KEYS.DAILY_GOALS) || '{}');
+        if (rawGoals && typeof rawGoals === 'object' && !Array.isArray(rawGoals)) {
+          DAILY_GOALS_BY_DATE = rawGoals;
+        }
+      } catch (_) {
+        DAILY_GOALS_BY_DATE = {};
+      }
+    }
+
+    function persistLocalPrepState() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.PREP_PROGRESS, JSON.stringify(PREP_PROGRESS));
+        localStorage.setItem(STORAGE_KEYS.PREP_SETTINGS, JSON.stringify(PREP_SETTINGS));
+      } catch (_) {}
+      updateDashboardPrepGoalsSummary();
+    }
+
+    function persistLocalDailyGoalsState() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.DAILY_GOALS, JSON.stringify(DAILY_GOALS_BY_DATE));
+      } catch (_) {}
+      updateDashboardPrepGoalsSummary();
+    }
+
+    async function loadIcseSyllabusData() {
+      const endpoints = ['/data/icse_syllabus.json', 'data/icse_syllabus.json', 'public/data/icse_syllabus.json'];
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep);
+          if (res.ok) {
+            const parsed = await res.json();
+            if (parsed && Array.isArray(parsed.subjects) && parsed.subjects.length > 0) {
+              ICSE_SYLLABUS = parsed;
+              break;
+            }
+          }
+        } catch (_) {}
+      }
+      renderPrepTracker();
+      renderDailyGoalsView();
+      updateDashboardPrepGoalsSummary();
+    }
+
+    // --- Sync Status Badges & Debounced Supabase Sync ---
+    function updatePrepSyncIndicator(label) {
+      const el = document.getElementById('prepSyncBadge');
+      if (el) el.textContent = label;
+    }
+
+    function updateGoalsSyncIndicator(label) {
+      const el = document.getElementById('goalsSyncBadge');
+      if (el) el.textContent = label;
+    }
+
+    function schedulePrepCloudSync() {
+      persistLocalPrepState();
+      if (!supabaseClient || !CURRENT_USER) {
+        updatePrepSyncIndicator('Saved locally');
+        return;
+      }
+      updatePrepSyncIndicator('Syncing...');
+      if (prepCloudSyncTimer) clearTimeout(prepCloudSyncTimer);
+      prepCloudSyncTimer = setTimeout(async () => {
+        if (!supabaseClient || !CURRENT_USER) return;
+        try {
+          const { error } = await supabaseClient
+            .from('user_prep_progress')
+            .upsert({
+              user_id: CURRENT_USER.id,
+              progress_data: PREP_PROGRESS,
+              settings: PREP_SETTINGS,
+              updated_at: new Date().toISOString()
+            }, { onConflict: 'user_id' });
+          if (error) throw error;
+          updatePrepSyncIndicator('Synced to cloud');
+        } catch (_) {
+          updatePrepSyncIndicator('Saved locally');
+        }
+      }, 1200);
+    }
+
+    function scheduleDailyGoalsCloudSync(dateKey) {
+      persistLocalDailyGoalsState();
+      if (!supabaseClient || !CURRENT_USER || !dateKey) {
+        updateGoalsSyncIndicator('Saved locally');
+        return;
+      }
+      updateGoalsSyncIndicator('Syncing...');
+      const existing = goalsCloudSyncTimers.get(dateKey);
+      if (existing) clearTimeout(existing);
+      const timer = setTimeout(async () => {
+        goalsCloudSyncTimers.delete(dateKey);
+        if (!supabaseClient || !CURRENT_USER) return;
+        try {
+          const list = Array.isArray(DAILY_GOALS_BY_DATE[dateKey]) ? DAILY_GOALS_BY_DATE[dateKey].slice(0, 50) : [];
+          const { error } = await supabaseClient
+            .from('user_daily_goals')
+            .upsert({
+              user_id: CURRENT_USER.id,
+              goal_date: dateKey,
+              goals: list,
+              updated_at: new Date().toISOString()
+            }, { onConflict: 'user_id,goal_date' });
+          if (error) throw error;
+          updateGoalsSyncIndicator('Synced to cloud');
+        } catch (_) {
+          updateGoalsSyncIndicator('Saved locally');
+        }
+      }, 1200);
+      goalsCloudSyncTimers.set(dateKey, timer);
+    }
+
+    async function hydratePrepAndGoalsFromCloud(userId) {
+      if (!supabaseClient || !userId) return;
+
+      // 1. Merge user_prep_progress (prefer newer updatedAt per chapter)
+      try {
+        const { data, error } = await supabaseClient
+          .from('user_prep_progress')
+          .select('progress_data, settings')
+          .eq('user_id', userId)
+          .maybeSingle();
+
+        if (!error) {
+          const cloudProgress = (data && data.progress_data && typeof data.progress_data === 'object') ? data.progress_data : {};
+          const merged = {};
+          const allChapterIds = new Set([...Object.keys(PREP_PROGRESS), ...Object.keys(cloudProgress)]);
+          let localHadNewer = false;
+
+          allChapterIds.forEach(cid => {
+            const loc = PREP_PROGRESS[cid] ? normalizeChapterProgress(PREP_PROGRESS[cid]) : null;
+            const cld = cloudProgress[cid] ? normalizeChapterProgress(cloudProgress[cid]) : null;
+            if (loc && cld) {
+              if (loc.updatedAt > cld.updatedAt) {
+                merged[cid] = loc;
+                localHadNewer = true;
+              } else {
+                merged[cid] = cld;
+              }
+            } else if (loc) {
+              merged[cid] = loc;
+              localHadNewer = true;
+            } else if (cld) {
+              merged[cid] = cld;
+            }
+          });
+
+          PREP_PROGRESS = merged;
+          if (data && data.settings && typeof data.settings === 'object') {
+            PREP_SETTINGS = {
+              internalMarks: Math.max(14, Math.min(20, Number(data.settings.internalMarks ?? PREP_SETTINGS.internalMarks) || 18)),
+              includeSecondLang: data.settings.includeSecondLang !== undefined ? Boolean(data.settings.includeSecondLang) : PREP_SETTINGS.includeSecondLang,
+              electiveName: String(data.settings.electiveName || PREP_SETTINGS.electiveName || 'Computer Applications').trim() || 'Computer Applications'
+            };
+          }
+          persistLocalPrepState();
+          renderPrepTracker();
+
+          if (localHadNewer || !data) {
+            await supabaseClient
+              .from('user_prep_progress')
+              .upsert({
+                user_id: userId,
+                progress_data: PREP_PROGRESS,
+                settings: PREP_SETTINGS,
+                updated_at: new Date().toISOString()
+              }, { onConflict: 'user_id' });
+          }
+          updatePrepSyncIndicator('Synced to cloud');
+        }
+      } catch (_) {}
+
+      // 2. Merge last 14 days of user_daily_goals (deduplicated by goal.id per date)
+      try {
+        const sinceDate = getDateOffsetKey(-14);
+        const { data: rows, error } = await supabaseClient
+          .from('user_daily_goals')
+          .select('goal_date, goals')
+          .eq('user_id', userId)
+          .gte('goal_date', sinceDate)
+          .order('goal_date', { ascending: false });
+
+        if (!error && Array.isArray(rows)) {
+          const cloudMap = {};
+          rows.forEach(r => {
+            if (r && r.goal_date && Array.isArray(r.goals)) {
+              cloudMap[r.goal_date] = r.goals;
+            }
+          });
+
+          const datesToPush = [];
+          const allDates = new Set([...Object.keys(DAILY_GOALS_BY_DATE), ...Object.keys(cloudMap)]);
+          allDates.forEach(dateKey => {
+            if (dateKey < sinceDate) return;
+            const localList = Array.isArray(DAILY_GOALS_BY_DATE[dateKey]) ? DAILY_GOALS_BY_DATE[dateKey] : [];
+            const cloudList = Array.isArray(cloudMap[dateKey]) ? cloudMap[dateKey] : [];
+
+            const byId = new Map();
+            cloudList.forEach(g => {
+              if (g && g.id) byId.set(g.id, g);
+            });
+            let hadLocalExtra = false;
+            localList.forEach(g => {
+              if (g && g.id) {
+                if (!byId.has(g.id)) {
+                  byId.set(g.id, g);
+                  hadLocalExtra = true;
+                } else {
+                  const existing = byId.get(g.id);
+                  if (g.done && !existing.done) {
+                    byId.set(g.id, g);
+                    hadLocalExtra = true;
+                  }
+                }
+              }
+            });
+
+            const mergedList = Array.from(byId.values()).slice(0, 50);
+            DAILY_GOALS_BY_DATE[dateKey] = mergedList;
+            if (hadLocalExtra && mergedList.length > 0) {
+              datesToPush.push({
+                user_id: userId,
+                goal_date: dateKey,
+                goals: mergedList,
+                updated_at: new Date().toISOString()
+              });
+            }
+          });
+
+          persistLocalDailyGoalsState();
+          renderDailyGoalsView();
+
+          if (datesToPush.length > 0) {
+            await supabaseClient
+              .from('user_daily_goals')
+              .upsert(datesToPush, { onConflict: 'user_id,goal_date' });
+          }
+          updateGoalsSyncIndicator('Synced to cloud');
+        }
+      } catch (_) {}
+
+      updateDashboardPrepGoalsSummary();
+    }
+
+    function updateDashboardPrepGoalsSummary() {
+      const predEl = document.getElementById('dashSummaryBestOf5');
+      const sylEl = document.getElementById('dashSummarySyllabusPct');
+      const weakEl = document.getElementById('dashSummaryWeakCount');
+      const goalsEl = document.getElementById('dashSummaryGoalsPct');
+
+      const pred = computeCisceBestOf5Prediction(ICSE_SYLLABUS, PREP_PROGRESS, PREP_SETTINGS);
+      const todayStats = computeDailyGoalStats(DAILY_GOALS_BY_DATE[getDateOffsetKey(0)] || []);
+
+      if (predEl) predEl.textContent = `${pred.predictedPercentage.toFixed(1)}%`;
+      if (sylEl) sylEl.textContent = `${pred.overallSyllabusPercent}%`;
+      if (weakEl) weakEl.textContent = String(pred.doubtfulAndRevisionCount);
+      if (goalsEl) goalsEl.textContent = `${todayStats.percent}%`;
+    }
+
+    // --- Prep Tracker UI Rendering ---
+    function getPrepStatusMeta(status) {
+      switch (status) {
+        case 'completed':
+          return { label: 'Completed', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+        case 'revision':
+          return { label: 'Revision Needed', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' };
+        case 'doubtful':
+          return { label: 'Doubtful', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200' };
+        case 'in_progress':
+          return { label: 'In Progress', badgeClass: 'bg-sky-50 text-sky-700 border-sky-200' };
+        default:
+          return { label: 'Not Started', badgeClass: 'bg-slate-100 text-slate-600 border-slate-200' };
+      }
+    }
+
+    function getActivePrepSubject() {
+      if (!ICSE_SYLLABUS || !Array.isArray(ICSE_SYLLABUS.subjects)) return null;
+      return ICSE_SYLLABUS.subjects.find(s => s.subjectId === activePrepSubjectId) || ICSE_SYLLABUS.subjects[0];
+    }
+
+    function selectPrepSubject(subjectId) {
+      activePrepSubjectId = subjectId;
+      prepShowAllSubjectsOverview = false;
+      renderPrepTracker();
+    }
+
+    function togglePrepAllSubjectsOverview() {
+      prepShowAllSubjectsOverview = !prepShowAllSubjectsOverview;
+      renderPrepTracker();
+    }
+
+    function toggleBestOf5Breakdown(forceState = null) {
+      prepBestOf5Expanded = forceState !== null ? Boolean(forceState) : !prepBestOf5Expanded;
+      const panel = document.getElementById('bestOf5BreakdownPanel');
+      const lbl = document.getElementById('prepBestOf5ToggleLabel');
+      if (panel) panel.classList.toggle('hidden', !prepBestOf5Expanded);
+      if (lbl) lbl.textContent = prepBestOf5Expanded ? 'Hide' : 'Breakdown';
+      if (prepBestOf5Expanded) {
+        renderBestOf5Breakdown();
+      }
+    }
+
+    function updatePrepSetting(key, value) {
+      if (key === 'internalMarks') {
+        PREP_SETTINGS.internalMarks = Math.max(14, Math.min(20, Number(value) || 18));
+      } else if (key === 'includeSecondLang') {
+        PREP_SETTINGS.includeSecondLang = Boolean(value);
+      } else if (key === 'electiveName') {
+        PREP_SETTINGS.electiveName = String(value || '').trim().slice(0, 40) || 'Computer Applications';
+      }
+      schedulePrepCloudSync();
+      renderPrepTracker();
+    }
+
+    function setPrepStatusFilter(status) {
+      activePrepStatusFilter = status || 'all';
+      renderPrepTracker();
+    }
+
+    function handlePrepChapterSearch(val) {
+      prepChapterSearchQuery = String(val || '').trim().toLowerCase();
+      renderPrepChaptersGrid();
+    }
+
+    function quickSetChapterStatus(chapterId, action) {
+      const current = normalizeChapterProgress(PREP_PROGRESS[chapterId]);
+      let next = { ...current, updatedAt: Date.now() };
+
+      if (action === 'completed') {
+        const isUntouchedOrIncomplete = computeChapterCompletion(current) < 100;
+        next.status = 'completed';
+        if (isUntouchedOrIncomplete) {
+          next.theory = 100;
+          next.practice = 100;
+          next.pyq = 100;
+          next.revision = 100;
+        }
+        if (next.timesRevised === 0) next.timesRevised = 1;
+      } else if (action === 'revision') {
+        next.status = 'revision';
+        if (computeChapterCompletion(current) === 0) {
+          next.theory = 100;
+          next.practice = 100;
+          next.pyq = 50;
+          next.revision = 20;
+        }
+      } else if (action === 'doubtful') {
+        next.status = 'doubtful';
+        if (computeChapterCompletion(current) === 0) {
+          next.theory = 50;
+          next.practice = 0;
+          next.pyq = 0;
+          next.revision = 0;
+        }
+      } else if (action === 'clear') {
+        next = {
+          status: 'not_started',
+          theory: 0,
+          practice: 0,
+          pyq: 0,
+          revision: 0,
+          timesRevised: 0,
+          updatedAt: Date.now()
+        };
+      }
+
+      PREP_PROGRESS[chapterId] = next;
+      schedulePrepCloudSync();
+      renderPrepTracker();
+    }
+
+    function renderPrepTracker() {
+      if (!ICSE_SYLLABUS) return;
+
+      const prediction = computeCisceBestOf5Prediction(ICSE_SYLLABUS, PREP_PROGRESS, PREP_SETTINGS);
+      const subj = getActivePrepSubject();
+      if (!subj) return;
+
+      const chapters = subj.chapters || [];
+      const sumStages = { theory: 0, practice: 0, pyq: 0, revision: 0, overall: 0 };
+      chapters.forEach(ch => {
+        const p = normalizeChapterProgress(PREP_PROGRESS[ch.id]);
+        sumStages.theory += p.theory;
+        sumStages.practice += p.practice;
+        sumStages.pyq += p.pyq;
+        sumStages.revision += p.revision;
+        sumStages.overall += computeChapterCompletion(p);
+      });
+      const n = chapters.length || 1;
+      const avgTheory = Math.round(sumStages.theory / n);
+      const avgPractice = Math.round(sumStages.practice / n);
+      const avgPyq = Math.round(sumStages.pyq / n);
+      const avgRevision = Math.round(sumStages.revision / n);
+      const avgOverall = Math.round(sumStages.overall / n);
+
+      const subjDisplayName = subj.subjectId === 'computer' ? PREP_SETTINGS.electiveName : subj.name;
+      const titleEl = document.getElementById('prepHeroSubjectTitle');
+      const subEl = document.getElementById('prepHeroSubtitle');
+      const pctEl = document.getElementById('prepHeroSubjectPct');
+      const predEl = document.getElementById('prepHeroPredictedPct');
+      const overviewBtn = document.getElementById('prepOverviewToggleBtn');
+
+      if (titleEl) titleEl.textContent = prepShowAllSubjectsOverview ? 'All ICSE Subjects Overview' : subjDisplayName;
+      if (subEl) subEl.textContent = `Overall syllabus: ${prediction.overallSyllabusPercent}% complete across ${ICSE_SYLLABUS.subjects.length} ICSE subjects`;
+      if (pctEl) pctEl.textContent = `${prepShowAllSubjectsOverview ? prediction.overallSyllabusPercent : avgOverall}%`;
+      if (predEl) predEl.textContent = `${prediction.predictedPercentage.toFixed(1)}%`;
+      if (overviewBtn) overviewBtn.textContent = prepShowAllSubjectsOverview ? 'Back to Subject View' : 'All Subjects Overview';
+
+      const setTile = (pctId, barId, val) => {
+        const t = document.getElementById(pctId);
+        const b = document.getElementById(barId);
+        if (t) t.textContent = `${val}%`;
+        if (b) b.style.width = `${val}%`;
+      };
+      setTile('prepTileTheoryPct', 'prepTileTheoryBar', avgTheory);
+      setTile('prepTilePracticePct', 'prepTilePracticeBar', avgPractice);
+      setTile('prepTilePyqPct', 'prepTilePyqBar', avgPyq);
+      setTile('prepTileRevisionPct', 'prepTileRevisionBar', avgRevision);
+
+      // Subject Tabs
+      const tabsEl = document.getElementById('prepSubjectTabs');
+      if (tabsEl) {
+        tabsEl.innerHTML = '';
+        ICSE_SYLLABUS.subjects.forEach(s => {
+          const scoreMeta = prediction.subjectScores[s.subjectId] || { completionPct: 0 };
+          const active = !prepShowAllSubjectsOverview && s.subjectId === subj.subjectId;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = active
+            ? 'px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold whitespace-nowrap transition shadow-sm flex items-center gap-1.5 shrink-0'
+            : 'px-3.5 py-2 rounded-xl bg-white/85 hover:bg-indigo-50 text-slate-700 border border-slate-200/80 hover:border-indigo-300 text-xs font-semibold whitespace-nowrap transition flex items-center gap-1.5 shrink-0';
+
+          const labelSpan = document.createElement('span');
+          labelSpan.textContent = s.subjectId === 'computer' ? (PREP_SETTINGS.electiveName.slice(0, 14)) : (s.shortName || s.name);
+
+          const pctBadge = document.createElement('span');
+          pctBadge.className = active
+            ? 'px-1.5 py-0.5 rounded-md bg-white/20 text-[10px] font-mono font-bold'
+            : 'px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-mono font-bold';
+          pctBadge.textContent = `${scoreMeta.completionPct}%`;
+
+          btn.appendChild(labelSpan);
+          btn.appendChild(pctBadge);
+          btn.addEventListener('click', () => selectPrepSubject(s.subjectId));
+          tabsEl.appendChild(btn);
+        });
+      }
+
+      // Status Filter Pills with live counts for current subject
+      const counts = { all: chapters.length, completed: 0, revision: 0, doubtful: 0, in_progress: 0, not_started: 0 };
+      chapters.forEach(ch => {
+        const st = normalizeChapterProgress(PREP_PROGRESS[ch.id]).status;
+        if (counts[st] !== undefined) counts[st] += 1;
+      });
+      const pillsEl = document.getElementById('prepStatusFilterPills');
+      if (pillsEl) {
+        pillsEl.innerHTML = '';
+        const defs = [
+          { key: 'all', label: 'All' },
+          { key: 'completed', label: 'Completed' },
+          { key: 'revision', label: 'Revision Needed' },
+          { key: 'doubtful', label: 'Doubtful' },
+          { key: 'in_progress', label: 'In Progress' },
+          { key: 'not_started', label: 'Not Started' }
+        ];
+        defs.forEach(d => {
+          const active = activePrepStatusFilter === d.key;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = active
+            ? 'px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold transition shadow-sm'
+            : 'px-3 py-1.5 rounded-xl bg-white/85 hover:bg-slate-100 text-slate-700 border border-slate-200/80 text-xs font-semibold transition';
+          btn.textContent = `${d.label} (${counts[d.key]})`;
+          btn.addEventListener('click', () => setPrepStatusFilter(d.key));
+          pillsEl.appendChild(btn);
+        });
+      }
+
+      if (prepBestOf5Expanded) {
+        renderBestOf5Breakdown(prediction);
+      }
+
+      // Toggle All Subjects Overview vs Unit-grouped Chapter Cards
+      const overviewGrid = document.getElementById('prepAllSubjectsOverviewGrid');
+      const chaptersWrap = document.getElementById('prepChaptersContainer');
+      if (overviewGrid) overviewGrid.classList.toggle('hidden', !prepShowAllSubjectsOverview);
+      if (chaptersWrap) chaptersWrap.classList.toggle('hidden', prepShowAllSubjectsOverview);
+
+      if (prepShowAllSubjectsOverview) {
+        renderAllSubjectsOverview(prediction);
+      } else {
+        renderPrepChaptersGrid();
+      }
+    }
+
+    function renderBestOf5Breakdown(existingPrediction = null) {
+      if (!ICSE_SYLLABUS) return;
+      const pred = existingPrediction || computeCisceBestOf5Prediction(ICSE_SYLLABUS, PREP_PROGRESS, PREP_SETTINGS);
+
+      const totalBadge = document.getElementById('bestOf5PanelTotalPct');
+      const slider = document.getElementById('prepInternalMarksSlider');
+      const sliderLbl = document.getElementById('prepInternalMarksLabel');
+      const langToggle = document.getElementById('prepIncludeSecondLangToggle');
+      const elecInput = document.getElementById('prepElectiveNameInput');
+
+      if (totalBadge) totalBadge.textContent = `${pred.predictedPercentage.toFixed(1)}%`;
+      if (slider) slider.value = String(PREP_SETTINGS.internalMarks);
+      if (sliderLbl) sliderLbl.textContent = `${PREP_SETTINGS.internalMarks} / 20`;
+      if (langToggle) langToggle.checked = Boolean(PREP_SETTINGS.includeSecondLang);
+      if (elecInput && document.activeElement !== elecInput) elecInput.value = PREP_SETTINGS.electiveName;
+
+      const grid = document.getElementById('bestOf5GroupsGrid');
+      if (grid) {
+        grid.innerHTML = '';
+        pred.groups.forEach(g => {
+          const card = document.createElement('div');
+          card.className = g.dropped
+            ? 'rounded-2xl p-4 bg-slate-100/80 border border-slate-200/90 opacity-65 space-y-2'
+            : 'rounded-2xl p-4 bg-white/95 border border-emerald-200/90 shadow-sm space-y-2';
+
+          const top = document.createElement('div');
+          top.className = 'flex items-start justify-between gap-2';
+
+          const titleWrap = document.createElement('div');
+          const nameEl = document.createElement('div');
+          nameEl.className = 'text-xs font-bold text-slate-900';
+          nameEl.textContent = g.label;
+
+          const subEl = document.createElement('div');
+          subEl.className = 'text-[10px] font-semibold text-slate-500';
+          subEl.textContent = g.compulsory ? 'Compulsory (Always Counted)' : (g.dropped ? 'Lowest Elective Group' : 'Counted in Best of 5');
+
+          titleWrap.appendChild(nameEl);
+          titleWrap.appendChild(subEl);
+
+          const statusPill = document.createElement('span');
+          statusPill.className = g.dropped
+            ? 'px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold shrink-0'
+            : 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold shrink-0';
+          statusPill.textContent = g.dropped ? 'Dropped (Lowest)' : '✓ Counted';
+
+          top.appendChild(titleWrap);
+          top.appendChild(statusPill);
+
+          const scoreRow = document.createElement('div');
+          scoreRow.className = 'flex items-baseline justify-between pt-1';
+
+          const scoreVal = document.createElement('span');
+          scoreVal.className = g.dropped ? 'text-xl font-extrabold text-slate-600' : 'text-xl font-extrabold text-slate-900';
+          scoreVal.textContent = `${g.score.toFixed(1)}%`;
+
+          const readiness = document.createElement('span');
+          readiness.className = 'text-[11px] font-mono text-slate-500';
+          readiness.textContent = `Syllabus ${g.completionPct}%`;
+
+          scoreRow.appendChild(scoreVal);
+          scoreRow.appendChild(readiness);
+
+          card.appendChild(top);
+          card.appendChild(scoreRow);
+          grid.appendChild(card);
+        });
+      }
+
+      const boostersEl = document.getElementById('fastestScoreBoostersList');
+      if (boostersEl) {
+        boostersEl.innerHTML = '';
+        if (pred.boosters.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'col-span-full text-xs text-amber-900/80 py-1';
+          empty.textContent = 'No chapters are tagged Doubtful or Revision Needed right now. Tag weak chapters below to see your highest-impact score boosters!';
+          boostersEl.appendChild(empty);
+        } else {
+          pred.boosters.forEach(b => {
+            const box = document.createElement('div');
+            box.className = 'rounded-xl bg-white/95 border border-amber-200 p-3 flex flex-col justify-between gap-2';
+
+            const head = document.createElement('div');
+            head.className = 'space-y-1';
+
+            const badgeRow = document.createElement('div');
+            badgeRow.className = 'flex items-center justify-between gap-1.5';
+
+            const subjBadge = document.createElement('span');
+            subjBadge.className = 'text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md';
+            subjBadge.textContent = b.subjectName;
+
+            const stMeta = getPrepStatusMeta(b.status);
+            const stBadge = document.createElement('span');
+            stBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded-md border ${stMeta.badgeClass}`;
+            stBadge.textContent = stMeta.label;
+
+            badgeRow.appendChild(subjBadge);
+            badgeRow.appendChild(stBadge);
+
+            const titleEl = document.createElement('div');
+            titleEl.className = 'text-xs font-bold text-slate-900 line-clamp-2';
+            titleEl.textContent = b.title;
+
+            head.appendChild(badgeRow);
+            head.appendChild(titleEl);
+
+            const addBtn = document.createElement('button');
+            addBtn.type = 'button';
+            addBtn.className = 'w-full py-1.5 px-2.5 rounded-lg bg-slate-900 hover:bg-indigo-600 text-white text-[11px] font-semibold transition';
+            addBtn.textContent = "+ Add to Today's Goals";
+            addBtn.addEventListener('click', () => {
+              const goalSubject = mapPrepSubjectToGoalSubject(b.subjectId);
+              addDailyGoal(`Revise: ${b.title}`, goalSubject);
+            });
+
+            box.appendChild(head);
+            box.appendChild(addBtn);
+            boostersEl.appendChild(box);
+          });
+        }
+      }
+    }
+
+    function mapPrepSubjectToGoalSubject(subjectId) {
+      const map = {
+        maths: 'Maths',
+        physics: 'Physics',
+        chemistry: 'Chemistry',
+        biology: 'Biology',
+        english_lang: 'English',
+        english_lit: 'English',
+        history_civics: 'HCG',
+        geography: 'HCG',
+        computer: 'Computer',
+        second_lang: '2nd Lang'
+      };
+      return map[subjectId] || 'General';
+    }
+
+    function renderAllSubjectsOverview(prediction) {
+      const grid = document.getElementById('prepAllSubjectsOverviewGrid');
+      if (!grid || !ICSE_SYLLABUS) return;
+      grid.innerHTML = '';
+
+      ICSE_SYLLABUS.subjects.forEach(s => {
+        const scoreMeta = prediction.subjectScores[s.subjectId] || { predictedScore: PREP_SETTINGS.internalMarks, completionPct: 0 };
+        const chapters = s.chapters || [];
+        let completed = 0;
+        let weak = 0;
+        chapters.forEach(ch => {
+          const st = normalizeChapterProgress(PREP_PROGRESS[ch.id]).status;
+          if (st === 'completed') completed += 1;
+          if (st === 'doubtful' || st === 'revision') weak += 1;
+        });
+
+        const card = document.createElement('div');
+        card.className = 'glass-card rounded-2xl p-5 cursor-pointer space-y-3';
+        card.addEventListener('click', () => selectPrepSubject(s.subjectId));
+
+        const top = document.createElement('div');
+        top.className = 'flex items-start justify-between gap-2';
+
+        const titleEl = document.createElement('h3');
+        titleEl.className = 'text-base font-extrabold text-slate-900';
+        titleEl.textContent = s.subjectId === 'computer' ? PREP_SETTINGS.electiveName : s.name;
+
+        const predPill = document.createElement('span');
+        predPill.className = 'px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-extrabold shrink-0';
+        predPill.textContent = `${scoreMeta.predictedScore.toFixed(1)}% pred`;
+
+        top.appendChild(titleEl);
+        top.appendChild(predPill);
+
+        const barWrap = document.createElement('div');
+        barWrap.className = 'space-y-1';
+        const barLabels = document.createElement('div');
+        barLabels.className = 'flex items-center justify-between text-xs text-slate-600 font-semibold';
+        barLabels.innerHTML = `<span>Syllabus Completion</span><span class="font-mono text-indigo-700">${scoreMeta.completionPct}%</span>`;
+
+        const barTrack = document.createElement('div');
+        barTrack.className = 'h-2 rounded-full bg-slate-200/80 overflow-hidden';
+        const barFill = document.createElement('div');
+        barFill.className = 'h-full rounded-full bg-indigo-600';
+        barFill.style.width = `${scoreMeta.completionPct}%`;
+        barTrack.appendChild(barFill);
+
+        barWrap.appendChild(barLabels);
+        barWrap.appendChild(barTrack);
+
+        const footer = document.createElement('div');
+        footer.className = 'flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200/70';
+        const leftStat = document.createElement('span');
+        leftStat.textContent = `${completed}/${chapters.length} chapters done`;
+        const rightStat = document.createElement('span');
+        rightStat.className = weak > 0 ? 'font-bold text-rose-600' : 'text-slate-500';
+        rightStat.textContent = weak > 0 ? `${weak} doubt/revise` : 'Open chapters →';
+
+        footer.appendChild(leftStat);
+        footer.appendChild(rightStat);
+
+        card.appendChild(top);
+        card.appendChild(barWrap);
+        card.appendChild(footer);
+        grid.appendChild(card);
+      });
+    }
+
+    function renderPrepChaptersGrid() {
+      const container = document.getElementById('prepChaptersContainer');
+      const subj = getActivePrepSubject();
+      if (!container || !subj) return;
+
+      container.innerHTML = '';
+      const filtered = (subj.chapters || []).filter(ch => {
+        const p = normalizeChapterProgress(PREP_PROGRESS[ch.id]);
+        if (activePrepStatusFilter !== 'all' && p.status !== activePrepStatusFilter) return false;
+        if (prepChapterSearchQuery) {
+          const hay = `${ch.title} ${ch.unit || ''}`.toLowerCase();
+          if (!hay.includes(prepChapterSearchQuery)) return false;
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'glass-panel rounded-2xl p-10 text-center space-y-2';
+        const h = document.createElement('div');
+        h.className = 'text-sm font-bold text-slate-800';
+        h.textContent = 'No chapters match this filter';
+        const p = document.createElement('p');
+        p.className = 'text-xs text-slate-500';
+        p.textContent = 'Try switching back to "All" status or clearing your chapter search.';
+        empty.appendChild(h);
+        empty.appendChild(p);
+        container.appendChild(empty);
+        return;
+      }
+
+      // Group filtered chapters by unit preserving syllabus order
+      const unitMap = new Map();
+      filtered.forEach(ch => {
+        const u = ch.unit || 'Syllabus Chapters';
+        if (!unitMap.has(u)) unitMap.set(u, []);
+        unitMap.get(u).push(ch);
+      });
+
+      unitMap.forEach((unitChapters, unitName) => {
+        const unitBlock = document.createElement('div');
+        unitBlock.className = 'space-y-3';
+
+        const unitHeader = document.createElement('div');
+        unitHeader.className = 'flex items-center justify-between gap-2 px-1';
+        const uTitle = document.createElement('h3');
+        uTitle.className = 'text-sm sm:text-base font-extrabold text-slate-900';
+        uTitle.textContent = unitName;
+        const uCount = document.createElement('span');
+        uCount.className = 'px-2.5 py-0.5 rounded-full bg-white/80 border border-slate-200/80 text-[11px] font-semibold text-slate-600';
+        uCount.textContent = `${unitChapters.length} ${unitChapters.length === 1 ? 'chapter' : 'chapters'}`;
+        unitHeader.appendChild(uTitle);
+        unitHeader.appendChild(uCount);
+
+        const grid = document.createElement('div');
+        grid.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4';
+
+        unitChapters.forEach(ch => {
+          const p = normalizeChapterProgress(PREP_PROGRESS[ch.id]);
+          const pct = computeChapterCompletion(p);
+          const stMeta = getPrepStatusMeta(p.status);
+
+          const card = document.createElement('article');
+          card.className = 'glass-card rounded-2xl p-4 flex flex-col justify-between gap-3.5';
+
+          // Top: Title + % + Status + Rev Pill
+          const topSection = document.createElement('div');
+          topSection.className = 'space-y-2.5';
+
+          const headerRow = document.createElement('div');
+          headerRow.className = 'flex items-start justify-between gap-2';
+
+          const chTitle = document.createElement('h4');
+          chTitle.className = 'text-sm font-bold text-slate-900 leading-snug';
+          chTitle.textContent = ch.title;
+
+          const pctBadge = document.createElement('span');
+          pctBadge.className = 'text-sm font-extrabold font-mono text-indigo-700 shrink-0';
+          pctBadge.textContent = `${pct}%`;
+
+          headerRow.appendChild(chTitle);
+          headerRow.appendChild(pctBadge);
+
+          const badgesRow = document.createElement('div');
+          badgesRow.className = 'flex items-center gap-1.5 flex-wrap';
+
+          const statusPill = document.createElement('span');
+          statusPill.className = `px-2 py-0.5 rounded-lg border text-[10px] font-bold ${stMeta.badgeClass}`;
+          statusPill.textContent = stMeta.label;
+          badgesRow.appendChild(statusPill);
+
+          if (p.timesRevised > 0) {
+            const revPill = document.createElement('span');
+            revPill.className = 'px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[10px] font-bold font-mono';
+            revPill.textContent = `Rev ×${p.timesRevised}`;
+            badgesRow.appendChild(revPill);
+          }
+
+          if (ch.weight >= 3) {
+            const weightPill = document.createElement('span');
+            weightPill.className = 'px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-semibold';
+            weightPill.textContent = 'High Weightage';
+            badgesRow.appendChild(weightPill);
+          }
+
+          // 4 Mini Stage Chips (ExamGOAL style)
+          const stagesGrid = document.createElement('div');
+          stagesGrid.className = 'grid grid-cols-4 gap-1.5 pt-0.5';
+          const stageDefs = [
+            { label: 'Notes', val: p.theory },
+            { label: 'Prac', val: p.practice },
+            { label: 'PYQs', val: p.pyq },
+            { label: 'Rev', val: p.revision }
+          ];
+          stageDefs.forEach(sd => {
+            const chip = document.createElement('div');
+            const done = sd.val >= 100;
+            chip.className = done
+              ? 'rounded-lg px-1.5 py-1 text-center bg-emerald-50 border border-emerald-200/90 text-emerald-800'
+              : 'rounded-lg px-1.5 py-1 text-center bg-slate-50/90 border border-slate-200/80 text-slate-600';
+            const lbl = document.createElement('div');
+            lbl.className = 'text-[9px] font-semibold uppercase tracking-tight';
+            lbl.textContent = sd.label;
+            const val = document.createElement('div');
+            val.className = 'text-[10px] font-bold font-mono';
+            val.textContent = done ? '✓ 100%' : `${sd.val}%`;
+            chip.appendChild(lbl);
+            chip.appendChild(val);
+            stagesGrid.appendChild(chip);
+          });
+
+          topSection.appendChild(headerRow);
+          topSection.appendChild(badgesRow);
+          topSection.appendChild(stagesGrid);
+
+          // Bottom: 1-Tap Quick Status Bar + Update Progress / Study PDFs
+          const bottomSection = document.createElement('div');
+          bottomSection.className = 'space-y-2.5 pt-2 border-t border-slate-200/70';
+
+          const quickBar = document.createElement('div');
+          quickBar.className = 'grid grid-cols-4 gap-1';
+          const quickButtons = [
+            { action: 'completed', label: 'Done', active: p.status === 'completed', activeCls: 'bg-emerald-600 text-white border-emerald-600', idleCls: 'bg-white hover:bg-emerald-50 text-emerald-700 border-slate-200' },
+            { action: 'revision', label: 'Revise', active: p.status === 'revision', activeCls: 'bg-amber-500 text-white border-amber-500', idleCls: 'bg-white hover:bg-amber-50 text-amber-700 border-slate-200' },
+            { action: 'doubtful', label: 'Doubt', active: p.status === 'doubtful', activeCls: 'bg-rose-600 text-white border-rose-600', idleCls: 'bg-white hover:bg-rose-50 text-rose-700 border-slate-200' },
+            { action: 'clear', label: 'Clear', active: false, activeCls: '', idleCls: 'bg-white hover:bg-slate-100 text-slate-500 border-slate-200' }
+          ];
+          quickButtons.forEach(qb => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `py-1 rounded-lg border text-[10px] font-bold transition ${qb.active ? qb.activeCls : qb.idleCls}`;
+            btn.textContent = qb.label;
+            btn.addEventListener('click', () => quickSetChapterStatus(ch.id, qb.action));
+            quickBar.appendChild(btn);
+          });
+
+          const actionRow = document.createElement('div');
+          actionRow.className = 'flex items-center justify-between gap-2';
+
+          const updateBtn = document.createElement('button');
+          updateBtn.type = 'button';
+          updateBtn.className = 'flex-1 py-1.5 px-2.5 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-[11px] font-semibold transition';
+          updateBtn.textContent = 'Update Progress';
+          updateBtn.addEventListener('click', () => openChapterProgressModal(ch, subj));
+
+          const pdfBtn = document.createElement('button');
+          pdfBtn.type = 'button';
+          pdfBtn.className = 'py-1.5 px-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200/80 text-[11px] font-semibold transition shrink-0';
+          pdfBtn.textContent = 'Study PDFs →';
+          pdfBtn.addEventListener('click', () => jumpFromChapterToPdfVault(ch.searchQuery || ch.title));
+
+          actionRow.appendChild(updateBtn);
+          actionRow.appendChild(pdfBtn);
+
+          bottomSection.appendChild(quickBar);
+          bottomSection.appendChild(actionRow);
+
+          card.appendChild(topSection);
+          card.appendChild(bottomSection);
+          grid.appendChild(card);
+        });
+
+        unitBlock.appendChild(unitHeader);
+        unitBlock.appendChild(grid);
+        container.appendChild(unitBlock);
+      });
+    }
+
+    // --- ExamGOAL-Style Chapter Progress Modal ---
+    function isChapterProgressModalOpen() {
+      const modal = document.getElementById('chapterProgressModal');
+      return Boolean(modal && !modal.classList.contains('hidden'));
+    }
+
+    function openChapterProgressModal(chapter, subject) {
+      const current = normalizeChapterProgress(PREP_PROGRESS[chapter.id]);
+      editingChapterState = {
+        chapterId: chapter.id,
+        title: chapter.title,
+        subjectName: subject.subjectId === 'computer' ? PREP_SETTINGS.electiveName : subject.name,
+        status: current.status,
+        theory: current.theory,
+        practice: current.practice,
+        pyq: current.pyq,
+        revision: current.revision,
+        timesRevised: current.timesRevised
+      };
+
+      const subjEl = document.getElementById('chapterModalSubject');
+      const titleEl = document.getElementById('chapterModalTitle');
+      if (subjEl) subjEl.textContent = editingChapterState.subjectName;
+      if (titleEl) titleEl.textContent = editingChapterState.title;
+
+      syncChapterModalInputs();
+      const modal = document.getElementById('chapterProgressModal');
+      if (modal) {
+        modal.classList.remove('hidden');
+        document.body.classList.add('overflow-hidden');
+      }
+    }
+
+    function closeChapterProgressModal() {
+      const modal = document.getElementById('chapterProgressModal');
+      if (modal) modal.classList.add('hidden');
+      editingChapterState = null;
+      if (!isStudentDashboardOpen() && !isStudyChatOpen()) {
+        const viewerModal = document.getElementById('secureViewerModal');
+        if (!viewerModal || viewerModal.classList.contains('hidden')) {
+          document.body.classList.remove('overflow-hidden');
+        }
+      }
+    }
+
+    function syncChapterModalInputs() {
+      if (!editingChapterState) return;
+      const pct = computeChapterCompletion(editingChapterState);
+      const pctEl = document.getElementById('chapterModalComputedPct');
+      const revEl = document.getElementById('chapterModalRevisionsValue');
+      const statusSel = document.getElementById('chapterModalStatusSelect');
+
+      if (pctEl) pctEl.textContent = `${pct}%`;
+      if (revEl) revEl.textContent = String(editingChapterState.timesRevised);
+      if (statusSel) statusSel.value = editingChapterState.status;
+
+      const pairs = [
+        ['theory', 'sliderInputTheory', 'sliderLabelTheory'],
+        ['practice', 'sliderInputPractice', 'sliderLabelPractice'],
+        ['pyq', 'sliderInputPyq', 'sliderLabelPyq'],
+        ['revision', 'sliderInputRevision', 'sliderLabelRevision']
+      ];
+      pairs.forEach(([key, inputId, labelId]) => {
+        const inp = document.getElementById(inputId);
+        const lbl = document.getElementById(labelId);
+        if (inp) inp.value = String(editingChapterState[key]);
+        if (lbl) lbl.textContent = `${editingChapterState[key]}%`;
+      });
+    }
+
+    function onChapterModalSliderInput(stageKey, rawValue) {
+      if (!editingChapterState) return;
+      editingChapterState[stageKey] = clampStagePercent(rawValue);
+      // Auto-adjust status from sliders unless explicitly tagged Doubtful or Revision Needed
+      if (editingChapterState.status !== 'doubtful' && editingChapterState.status !== 'revision') {
+        const pct = computeChapterCompletion(editingChapterState);
+        if (pct >= 100) editingChapterState.status = 'completed';
+        else if (pct > 0) editingChapterState.status = 'in_progress';
+        else editingChapterState.status = 'not_started';
+      }
+      syncChapterModalInputs();
+    }
+
+    function setChapterModalSlider(stageKey, value) {
+      onChapterModalSliderInput(stageKey, value);
+    }
+
+    function stepChapterModalRevisions(delta) {
+      if (!editingChapterState) return;
+      editingChapterState.timesRevised = Math.max(0, Math.min(99, editingChapterState.timesRevised + delta));
+      syncChapterModalInputs();
+    }
+
+    function onChapterModalStatusChange(newStatus) {
+      if (!editingChapterState) return;
+      editingChapterState.status = newStatus;
+      syncChapterModalInputs();
+    }
+
+    function saveChapterProgressModal() {
+      if (!editingChapterState) return;
+      PREP_PROGRESS[editingChapterState.chapterId] = {
+        status: editingChapterState.status,
+        theory: editingChapterState.theory,
+        practice: editingChapterState.practice,
+        pyq: editingChapterState.pyq,
+        revision: editingChapterState.revision,
+        timesRevised: editingChapterState.timesRevised,
+        updatedAt: Date.now()
+      };
+      const savedTitle = editingChapterState.title;
+      closeChapterProgressModal();
+      schedulePrepCloudSync();
+      renderPrepTracker();
+      showToast(`Updated progress: ${savedTitle}`, 'emerald');
+    }
+
+    // --- Daily Goals Feature (100% XSS-Safe) ---
+    function getGoalSubjectBadgeClass(subject) {
+      const map = {
+        Maths: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        Physics: 'bg-sky-50 text-sky-700 border-sky-200',
+        Chemistry: 'bg-purple-50 text-purple-700 border-purple-200',
+        Biology: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        English: 'bg-rose-50 text-rose-700 border-rose-200',
+        HCG: 'bg-amber-50 text-amber-800 border-amber-200',
+        Computer: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+        '2nd Lang': 'bg-orange-50 text-orange-800 border-orange-200'
+      };
+      return map[subject] || 'bg-slate-100 text-slate-700 border-slate-200';
+    }
+
+    /**
+     * 100% XSS-safe Daily Goal row builder.
+     * Uses document.createElement and textContent ONLY — NEVER writes user text into innerHTML.
+     */
+    function buildDailyGoalRowElement(goal, handlers = {}) {
+      const row = document.createElement('div');
+      row.dataset.goalId = String(goal.id || '');
+      row.className = goal.done
+        ? 'rounded-2xl p-3.5 bg-emerald-50/60 border border-emerald-200/80 flex items-center justify-between gap-3 transition'
+        : 'rounded-2xl p-3.5 bg-white/95 border border-slate-200/85 hover:border-indigo-300 flex items-center justify-between gap-3 transition';
+
+      const left = document.createElement('label');
+      left.className = 'flex items-center gap-3 min-w-0 flex-1 cursor-pointer';
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = Boolean(goal.done);
+      checkbox.className = 'w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0';
+      if (typeof handlers.onToggle === 'function') {
+        checkbox.addEventListener('change', () => handlers.onToggle(goal.id));
+      }
+
+      const textSpan = document.createElement('span');
+      textSpan.className = goal.done
+        ? 'text-xs sm:text-sm font-medium text-slate-500 line-through break-words'
+        : 'text-xs sm:text-sm font-semibold text-slate-900 break-words';
+      textSpan.textContent = String(goal.text || '');
+
+      left.appendChild(checkbox);
+      left.appendChild(textSpan);
+
+      const right = document.createElement('div');
+      right.className = 'flex items-center gap-2 shrink-0';
+
+      const subjBadge = document.createElement('span');
+      subjBadge.className = `px-2 py-0.5 rounded-lg border text-[10px] font-bold ${getGoalSubjectBadgeClass(goal.subject)}`;
+      subjBadge.textContent = String(goal.subject || 'General');
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.setAttribute('aria-label', 'Delete goal');
+      delBtn.className = 'w-6 h-6 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 text-sm font-bold flex items-center justify-center transition';
+      delBtn.textContent = '×';
+      if (typeof handlers.onDelete === 'function') {
+        delBtn.addEventListener('click', () => handlers.onDelete(goal.id));
+      }
+
+      right.appendChild(subjBadge);
+      right.appendChild(delBtn);
+
+      row.appendChild(left);
+      row.appendChild(right);
+      return row;
+    }
+
+    function addDailyGoal(rawText, subject = 'General') {
+      const text = String(rawText || '').trim().slice(0, 140);
+      if (!text) return false;
+      const todayKey = getDateOffsetKey(0);
+      const list = Array.isArray(DAILY_GOALS_BY_DATE[todayKey]) ? DAILY_GOALS_BY_DATE[todayKey] : [];
+      if (list.length >= 50) {
+        showToast('Daily limit of 50 goals reached for today', 'amber');
+        return false;
+      }
+
+      const duplicate = list.some(g => g && g.text.toLowerCase() === text.toLowerCase());
+      if (duplicate) {
+        showToast('That goal is already on today’s list');
+        return false;
+      }
+
+      const newGoal = {
+        id: `g_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        text,
+        subject: String(subject || 'General').slice(0, 24),
+        done: false,
+        createdAt: Date.now()
+      };
+
+      DAILY_GOALS_BY_DATE[todayKey] = [newGoal, ...list];
+      scheduleDailyGoalsCloudSync(todayKey);
+      renderDailyGoalsView();
+      showToast('Added to today’s study goals', 'emerald');
+      return true;
+    }
+
+    function addDailyGoalFromInput() {
+      const input = document.getElementById('dailyGoalInput');
+      const select = document.getElementById('dailyGoalSubjectSelect');
+      if (!input) return;
+      const added = addDailyGoal(input.value, select ? select.value : 'General');
+      if (added) {
+        input.value = '';
+        input.focus();
+      }
+    }
+
+    function toggleDailyGoal(goalId) {
+      const todayKey = getDateOffsetKey(0);
+      const list = Array.isArray(DAILY_GOALS_BY_DATE[todayKey]) ? DAILY_GOALS_BY_DATE[todayKey] : [];
+      DAILY_GOALS_BY_DATE[todayKey] = list.map(g => (g.id === goalId ? { ...g, done: !g.done } : g));
+      scheduleDailyGoalsCloudSync(todayKey);
+      renderDailyGoalsView();
+    }
+
+    function deleteDailyGoal(goalId) {
+      const todayKey = getDateOffsetKey(0);
+      const list = Array.isArray(DAILY_GOALS_BY_DATE[todayKey]) ? DAILY_GOALS_BY_DATE[todayKey] : [];
+      DAILY_GOALS_BY_DATE[todayKey] = list.filter(g => g.id !== goalId);
+      scheduleDailyGoalsCloudSync(todayKey);
+      renderDailyGoalsView();
+    }
+
+    function setDailyGoalsFilter(filter) {
+      activeDailyGoalsFilter = filter || 'all';
+      document.querySelectorAll('.goal-filter-btn').forEach(btn => {
+        const active = btn.getAttribute('data-goal-filter') === activeDailyGoalsFilter;
+        btn.className = active
+          ? 'goal-filter-btn px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold transition'
+          : 'goal-filter-btn px-3 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 text-xs font-semibold transition';
+      });
+      renderDailyGoalsView();
+    }
+
+    function clearCompletedDailyGoals() {
+      const todayKey = getDateOffsetKey(0);
+      const list = Array.isArray(DAILY_GOALS_BY_DATE[todayKey]) ? DAILY_GOALS_BY_DATE[todayKey] : [];
+      const remaining = list.filter(g => !g.done);
+      if (remaining.length === list.length) return;
+      DAILY_GOALS_BY_DATE[todayKey] = remaining;
+      scheduleDailyGoalsCloudSync(todayKey);
+      renderDailyGoalsView();
+      showToast('Cleared completed goals');
+    }
+
+    function pullWeakChaptersIntoGoals() {
+      if (!ICSE_SYLLABUS) return;
+      const todayKey = getDateOffsetKey(0);
+      const existingList = Array.isArray(DAILY_GOALS_BY_DATE[todayKey]) ? DAILY_GOALS_BY_DATE[todayKey] : [];
+      const existingLower = new Set(existingList.map(g => String(g.text || '').toLowerCase()));
+
+      const candidates = [];
+      ICSE_SYLLABUS.subjects.forEach(s => {
+        (s.chapters || []).forEach(ch => {
+          const p = normalizeChapterProgress(PREP_PROGRESS[ch.id]);
+          if (p.status === 'doubtful' || p.status === 'revision') {
+            const label = p.status === 'doubtful' ? `Clear Doubts: ${ch.title}` : `Revise: ${ch.title}`;
+            if (!existingLower.has(label.toLowerCase())) {
+              candidates.push({
+                text: label.slice(0, 140),
+                subject: mapPrepSubjectToGoalSubject(s.subjectId),
+                priority: (Number(ch.weight) || 1) * (p.status === 'doubtful' ? 1.5 : 1)
+              });
+            }
+          }
+        });
+      });
+
+      candidates.sort((a, b) => b.priority - a.priority);
+      const toAdd = candidates.slice(0, 2);
+      if (toAdd.length === 0) {
+        showToast('No new Doubtful or Revision Needed chapters to pull', 'amber');
+        return;
+      }
+
+      const newItems = toAdd.map((item, idx) => ({
+        id: `g_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        text: item.text,
+        subject: item.subject,
+        done: false,
+        createdAt: Date.now() + idx
+      }));
+
+      DAILY_GOALS_BY_DATE[todayKey] = [...newItems, ...existingList].slice(0, 50);
+      scheduleDailyGoalsCloudSync(todayKey);
+      renderDailyGoalsView();
+      showToast(`Added ${toAdd.length} weak chapter(s) to today’s goals`, 'emerald');
+    }
+
+    function moveUnfinishedFromYesterday() {
+      const todayKey = getDateOffsetKey(0);
+      const yesterdayKey = getDateOffsetKey(-1);
+      const yList = Array.isArray(DAILY_GOALS_BY_DATE[yesterdayKey]) ? DAILY_GOALS_BY_DATE[yesterdayKey] : [];
+      const unfinished = yList.filter(g => g && !g.done);
+      if (unfinished.length === 0) return;
+
+      const tList = Array.isArray(DAILY_GOALS_BY_DATE[todayKey]) ? DAILY_GOALS_BY_DATE[todayKey] : [];
+      const existingTexts = new Set(tList.map(g => String(g.text || '').toLowerCase()));
+
+      const carried = unfinished
+        .filter(g => !existingTexts.has(String(g.text || '').toLowerCase()))
+        .map((g, idx) => ({
+          id: `g_${Date.now()}_c${idx}_${Math.random().toString(36).slice(2, 6)}`,
+          text: g.text,
+          subject: g.subject || 'General',
+          done: false,
+          createdAt: Date.now() + idx
+        }));
+
+      DAILY_GOALS_BY_DATE[todayKey] = [...carried, ...tList].slice(0, 50);
+      DAILY_GOALS_BY_DATE[yesterdayKey] = yList.filter(g => g && g.done);
+
+      scheduleDailyGoalsCloudSync(todayKey);
+      scheduleDailyGoalsCloudSync(yesterdayKey);
+      renderDailyGoalsView();
+      showToast(`Moved ${carried.length} unfinished goal(s) to today`, 'emerald');
+    }
+
+    function renderDailyGoalsView() {
+      const todayKey = getDateOffsetKey(0);
+      const yesterdayKey = getDateOffsetKey(-1);
+      const todayGoals = Array.isArray(DAILY_GOALS_BY_DATE[todayKey]) ? DAILY_GOALS_BY_DATE[todayKey] : [];
+      const stats = computeDailyGoalStats(todayGoals);
+      const streak = computeDailyGoalStreak(DAILY_GOALS_BY_DATE, todayKey);
+
+      const dateLbl = document.getElementById('dailyGoalsDateLabel');
+      const streakEl = document.getElementById('dailyGoalStreakBadge');
+      const ringPct = document.getElementById('dailyGoalRingPct');
+      const ringCircle = document.getElementById('dailyGoalRingCircle');
+      const summaryEl = document.getElementById('dailyGoalSummaryText');
+      const linearBar = document.getElementById('dailyGoalLinearBar');
+
+      if (dateLbl) {
+        dateLbl.textContent = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+      }
+      if (streakEl) {
+        streakEl.textContent = `${streak}-day streak`;
+      }
+      if (ringPct) ringPct.textContent = `${stats.percent}%`;
+      if (ringCircle) {
+        const circumference = 263.89;
+        const offset = circumference - (circumference * stats.percent) / 100;
+        ringCircle.setAttribute('stroke-dashoffset', offset.toFixed(2));
+        ringCircle.setAttribute('stroke', stats.percent === 100 && stats.total > 0 ? '#10b981' : '#4f46e5');
+      }
+      if (summaryEl) {
+        summaryEl.textContent = `${stats.percent}% — ${stats.completed} of ${stats.total} goals completed`;
+      }
+      if (linearBar) linearBar.style.width = `${stats.percent}%`;
+
+      // Yesterday unfinished banner
+      const yBanner = document.getElementById('yesterdayGoalsBanner');
+      const yCountEl = document.getElementById('yesterdayUnfinishedCount');
+      const yList = Array.isArray(DAILY_GOALS_BY_DATE[yesterdayKey]) ? DAILY_GOALS_BY_DATE[yesterdayKey] : [];
+      const yUnfinishedCount = yList.filter(g => g && !g.done).length;
+      if (yBanner) yBanner.classList.toggle('hidden', yUnfinishedCount === 0);
+      if (yCountEl) yCountEl.textContent = String(yUnfinishedCount);
+
+      // Last 7 days mini bar strip
+      const weekEl = document.getElementById('dailyGoalsWeekBars');
+      if (weekEl) {
+        weekEl.innerHTML = '';
+        for (let offset = -6; offset <= 0; offset++) {
+          const dk = getDateOffsetKey(offset);
+          const dayStats = computeDailyGoalStats(DAILY_GOALS_BY_DATE[dk] || []);
+          const col = document.createElement('div');
+          col.className = 'flex flex-col items-center gap-1 h-full justify-end';
+
+          const barWrap = document.createElement('div');
+          barWrap.className = 'w-full h-10 rounded-md bg-slate-200/70 flex items-end overflow-hidden';
+          barWrap.title = `${dk}: ${dayStats.percent}% (${dayStats.completed}/${dayStats.total})`;
+
+          const fill = document.createElement('div');
+          fill.className = offset === 0
+            ? 'w-full rounded-t-md bg-indigo-600 transition-all duration-300'
+            : (dayStats.percent >= 100 && dayStats.total > 0 ? 'w-full rounded-t-md bg-emerald-500' : 'w-full rounded-t-md bg-indigo-400/80');
+          fill.style.height = `${dayStats.percent > 0 ? Math.max(12, dayStats.percent) : 0}%`;
+          barWrap.appendChild(fill);
+
+          const dObj = new Date(dk + 'T12:00:00');
+          const dayLbl = document.createElement('span');
+          dayLbl.className = offset === 0 ? 'text-[10px] font-extrabold text-indigo-700' : 'text-[10px] font-medium text-slate-500';
+          dayLbl.textContent = dObj.toLocaleDateString('en-US', { weekday: 'narrow' });
+
+          col.appendChild(barWrap);
+          col.appendChild(dayLbl);
+          weekEl.appendChild(col);
+        }
+      }
+
+      // Checklist rows (100% XSS-safe)
+      const listEl = document.getElementById('dailyGoalsList');
+      if (listEl) {
+        listEl.innerHTML = '';
+        const visible = todayGoals.filter(g => {
+          if (activeDailyGoalsFilter === 'pending') return !g.done;
+          if (activeDailyGoalsFilter === 'completed') return g.done;
+          return true;
+        });
+
+        if (visible.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'py-10 text-center text-xs text-slate-500 glass-subtle rounded-2xl';
+          empty.textContent = todayGoals.length === 0
+            ? 'No goals set for today yet. Add a study goal above or tap "+ Pull Weak Chapters" to get started!'
+            : 'No goals match this filter.';
+          listEl.appendChild(empty);
+        } else {
+          visible.forEach(goal => {
+            const row = buildDailyGoalRowElement(goal, {
+              onToggle: toggleDailyGoal,
+              onDelete: deleteDailyGoal
+            });
+            listEl.appendChild(row);
+          });
+        }
+      }
+    }
+
+    // ========================================================
     // 12. INITIALIZATION & KEYBOARD SHORTCUTS
     // ========================================================
     document.addEventListener('DOMContentLoaded', async () => {
@@ -4276,8 +6577,10 @@
       const viewLabel = document.getElementById('viewModeLabel');
       if (viewLabel) viewLabel.innerText = viewMode === 'list' ? 'Grid View' : 'List View';
 
-      // Load saved bookmarks & recent files
+      // Load saved bookmarks, recent files, prep progress & daily goals (zero-login guest support)
       loadSavedLibraryState();
+      loadLocalPrepAndGoalsState();
+      loadIcseSyllabusData();
 
       // Clean up any legacy verification expiry key from localStorage
       try {
@@ -4300,17 +6603,25 @@
         const viewerOpen = viewerModal && !viewerModal.classList.contains('hidden');
         const dashboardOpen = isStudentDashboardOpen();
         const chatOpen = isStudyChatOpen();
+        const chapterModalOpen = isChapterProgressModalOpen();
 
         // '/' to focus search
-        if (e.key === '/' && !isTyping && !viewerOpen && !dashboardOpen && !chatOpen) {
+        if (e.key === '/' && !isTyping && !viewerOpen && !dashboardOpen && !chatOpen && !chapterModalOpen) {
           e.preventDefault();
-          const searchInput = document.getElementById('searchInput');
+          const searchInput = document.getElementById(
+            activePortalWorkspace === 'prep' ? 'prepChapterSearchInput' : 'searchInput'
+          );
           if (searchInput) searchInput.focus();
           return;
         }
 
-        // 'Esc' to close viewer modal, dashboard modal, chat drawer, or clear/blur search
+        // 'Esc' to close modals/drawers or clear/blur search
         if (e.key === 'Escape') {
+          if (chapterModalOpen) {
+            e.preventDefault();
+            closeChapterProgressModal();
+            return;
+          }
           if (viewerOpen) {
             e.preventDefault();
             closeSecureViewer();
