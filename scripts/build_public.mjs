@@ -2,7 +2,7 @@
 /**
  * Builds & synchronizes the Cloudflare Pages static bundle in ./public:
  *  - Copies all 7 standalone HTML pages into ./public/
- *  - Copies shared ./css/* and ./js/* modules into ./public/css/ and ./public/js/
+ *  - Copies shared ./css/*, ./js/*, and ./vendor/* modules into ./public/
  *  - Generates/ensures public/_headers, public/_routes.json, and public/_redirects
  *  - Preserves public/google8da456322053b663.html
  *  - Removes legacy public/verify.html and public/data/reddit-releases.json if present
@@ -30,7 +30,7 @@ const HTML_PAGES = [
   'privacy.html'
 ];
 
-const ASSET_DIRS = ['css', 'js'];
+const ASSET_DIRS = ['css', 'js', 'vendor'];
 
 const ROUTES_JSON = {
   version: 1,
@@ -100,6 +100,14 @@ const HEADERS_CONTENT = `# Cloudflare Pages Edge Caching & Security Headers for 
 /js/*
   Content-Type: application/javascript; charset=utf-8
   Cache-Control: public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800
+
+/vendor/pdfjs/*.js
+  Content-Type: application/javascript; charset=utf-8
+  Cache-Control: public, max-age=86400, s-maxage=604800, immutable
+
+/vendor/pdfjs/*.mjs
+  Content-Type: application/javascript; charset=utf-8
+  Cache-Control: public, max-age=86400, s-maxage=604800, immutable
 
 /data/catalog.json
   Content-Type: application/json; charset=utf-8
@@ -228,5 +236,5 @@ if (fs.existsSync(syllabusSrc)) {
 }
 
 console.log(
-  `[build_public] Built public/ (${HTML_PAGES.length} HTML pages, ${copiedAssets.length} css/js assets, _headers, _redirects, _routes.json, data/catalog.json, data/icse_syllabus.json)`
+  `[build_public] Built public/ (${HTML_PAGES.length} HTML pages, ${copiedAssets.length} css/js/vendor assets, _headers, _redirects, _routes.json, data/catalog.json, data/icse_syllabus.json)`
 );
