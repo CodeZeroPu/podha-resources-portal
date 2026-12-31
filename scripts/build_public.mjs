@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
  * Builds & synchronizes the Cloudflare Pages static bundle in ./public:
- *  - Copies index.html and privacy.html into ./public/
+ *  - Copies all 7 standalone HTML pages into ./public/
+ *  - Copies shared ./css/* and ./js/* modules into ./public/css/ and ./public/js/
  *  - Generates/ensures public/_headers, public/_routes.json, and public/_redirects
+ *  - Preserves public/google8da456322053b663.html
  *  - Removes legacy public/verify.html and public/data/reddit-releases.json if present
  *  - Writes sanitized ./public/data/catalog.json (stripping any local paths or raw Telegram URLs)
  *  - Copies ./data/icse_syllabus.json into ./public/data/icse_syllabus.json
@@ -17,6 +19,18 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const DATA_DIR = path.join(PUBLIC_DIR, 'data');
+
+const HTML_PAGES = [
+  'index.html',
+  'vault.html',
+  'prep.html',
+  'goals.html',
+  'videos.html',
+  'dashboard.html',
+  'privacy.html'
+];
+
+const ASSET_DIRS = ['css', 'js'];
 
 const ROUTES_JSON = {
   version: 1,
@@ -43,8 +57,49 @@ const HEADERS_CONTENT = `# Cloudflare Pages Edge Caching & Security Headers for 
 /index.html
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 
+/vault
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/vault.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/prep
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/prep.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/goals
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/goals.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/videos
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/videos.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/dashboard
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/dashboard.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/privacy
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
 /privacy.html
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/css/*
+  Content-Type: text/css; charset=utf-8
+  Cache-Control: public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800
+
+/js/*
+  Content-Type: application/javascript; charset=utf-8
+  Cache-Control: public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800
 
 /data/catalog.json
   Content-Type: application/json; charset=utf-8
@@ -100,14 +155,45 @@ function sanitizeCatalogTree(obj) {
   return clean;
 }
 
+function copyDirectoryClean(srcDir, destDir) {
+  if (!fs.existsSync(srcDir)) return [];
+  fs.mkdirSync(destDir, { recursive: true });
+  const copied = [];
+  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    const srcPath = path.join(srcDir, entry.name);
+    const destPath = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copied.push(...copyDirectoryClean(srcPath, destPath));
+    } else if (entry.isFile()) {
+      fs.copyFileSync(srcPath, destPath);
+      copied.push(path.relative(PUBLIC_DIR, destPath).replace(/\\/g, '/'));
+    }
+  }
+  return copied;
+}
+
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-// Sync index.html and privacy.html into public/
-for (const htmlFile of ['index.html', 'privacy.html']) {
+// Sync all 7 HTML pages into public/
+for (const htmlFile of HTML_PAGES) {
   const src = path.join(ROOT_DIR, htmlFile);
-  if (fs.existsSync(src)) {
-    fs.copyFileSync(src, path.join(PUBLIC_DIR, htmlFile));
+  if (!fs.existsSync(src)) {
+    throw new Error(`[build_public] Missing required HTML page: ${htmlFile}`);
   }
+  fs.copyFileSync(src, path.join(PUBLIC_DIR, htmlFile));
+}
+
+// Sync css/ and js/ into public/css/ and public/js/
+const copiedAssets = [];
+for (const dir of ASSET_DIRS) {
+  const srcDir = path.join(ROOT_DIR, dir);
+  const destDir = path.join(PUBLIC_DIR, dir);
+  if (fs.existsSync(destDir)) {
+    fs.rmSync(destDir, { recursive: true, force: true });
+  }
+  copiedAssets.push(...copyDirectoryClean(srcDir, destDir));
 }
 
 // Write Cloudflare Pages edge routing, redirect, and header rules
@@ -115,9 +201,10 @@ fs.writeFileSync(path.join(PUBLIC_DIR, '_routes.json'), JSON.stringify(ROUTES_JS
 fs.writeFileSync(path.join(PUBLIC_DIR, '_redirects'), REDIRECTS_CONTENT, 'utf8');
 fs.writeFileSync(path.join(PUBLIC_DIR, '_headers'), HEADERS_CONTENT, 'utf8');
 
-// Clean up removed legacy artifacts if present
+// Clean up removed legacy artifacts or reference prototypes if present
 for (const obsoletePath of [
   path.join(PUBLIC_DIR, 'verify.html'),
+  path.join(PUBLIC_DIR, 'reference_world_tree.html'),
   path.join(DATA_DIR, 'reddit-releases.json')
 ]) {
   if (fs.existsSync(obsoletePath)) {
@@ -140,4 +227,6 @@ if (fs.existsSync(syllabusSrc)) {
   fs.writeFileSync(path.join(DATA_DIR, 'icse_syllabus.json'), JSON.stringify(parsedSyllabus, null, 2) + '\n', 'utf8');
 }
 
-console.log('[build_public] Built public/ (index.html, privacy.html, _headers, _redirects, _routes.json, data/catalog.json, data/icse_syllabus.json)');
+console.log(
+  `[build_public] Built public/ (${HTML_PAGES.length} HTML pages, ${copiedAssets.length} css/js assets, _headers, _redirects, _routes.json, data/catalog.json, data/icse_syllabus.json)`
+);

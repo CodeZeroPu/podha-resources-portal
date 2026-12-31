@@ -1300,7 +1300,48 @@ const server = http.createServer((req, res) => {
   }
 
   // --- STATIC FRONTEND SERVING (Separated into ./public for Cloudflare Pages parity) ---
-  const requestedPath = pathname === '/' ? '/index.html' : pathname;
+  const rawPathBeforeNorm = String(req.url || '').split('?')[0];
+  let decodedRawPath = rawPathBeforeNorm;
+  try {
+    decodedRawPath = decodeURIComponent(rawPathBeforeNorm);
+  } catch (_) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
+
+  // Strict path-traversal guard before URL normalization
+  if (
+    rawPathBeforeNorm.includes('..') ||
+    decodedRawPath.includes('..') ||
+    rawPathBeforeNorm.includes('\\') ||
+    decodedRawPath.includes('\\') ||
+    decodedRawPath.includes('\0')
+  ) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Forbidden');
+    return;
+  }
+
+  const STATIC_PAGE_ROUTES = {
+    '/': '/index.html',
+    '/index.html': '/index.html',
+    '/vault': '/vault.html',
+    '/vault.html': '/vault.html',
+    '/prep': '/prep.html',
+    '/prep.html': '/prep.html',
+    '/goals': '/goals.html',
+    '/goals.html': '/goals.html',
+    '/videos': '/videos.html',
+    '/videos.html': '/videos.html',
+    '/dashboard': '/dashboard.html',
+    '/dashboard.html': '/dashboard.html',
+    '/privacy': '/privacy.html',
+    '/privacy.html': '/privacy.html'
+  };
+
+  const normalizedRoutePath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  const requestedPath = STATIC_PAGE_ROUTES[normalizedRoutePath] || pathname;
 
   // Serve sanitized catalog JSON at both /data/catalog.json and legacy /catalog.json
   if (requestedPath === '/data/catalog.json' || requestedPath === '/catalog.json') {
@@ -1313,14 +1354,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Never serve Cloudflare _headers config file itself over HTTP
+  // Never serve Cloudflare _headers / _redirects / _routes.json config files over HTTP
   if (path.basename(requestedPath).startsWith('_')) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
   }
 
-  // Resolve strictly inside ./public (with safe fallback ONLY for index.html at root)
+  // Resolve strictly inside ./public (with bounded fallback ONLY for allowlisted pages and /css, /js, /data)
   let filePath = path.resolve(PUBLIC_DIR, '.' + requestedPath);
   const relPublic = path.relative(PUBLIC_DIR, filePath);
   const isInsidePublic = !relPublic.startsWith('..') && !path.isAbsolute(relPublic);
@@ -1333,8 +1374,24 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (!fs.existsSync(filePath) && requestedPath === '/index.html') {
-    filePath = path.resolve(__dirname, './index.html');
+  if (!fs.existsSync(filePath)) {
+    if (Object.values(STATIC_PAGE_ROUTES).includes(requestedPath)) {
+      const rootPageCandidate = path.resolve(__dirname, '.' + requestedPath);
+      if (path.dirname(rootPageCandidate) === __dirname && fs.existsSync(rootPageCandidate)) {
+        filePath = rootPageCandidate;
+      }
+    } else if (
+      requestedPath.startsWith('/css/') ||
+      requestedPath.startsWith('/js/') ||
+      requestedPath.startsWith('/data/')
+    ) {
+      const allowedRootDir = path.join(__dirname, requestedPath.split('/')[1]);
+      const rootAssetCandidate = path.resolve(__dirname, '.' + requestedPath);
+      const relAsset = path.relative(allowedRootDir, rootAssetCandidate);
+      if (!relAsset.startsWith('..') && !path.isAbsolute(relAsset) && fs.existsSync(rootAssetCandidate)) {
+        filePath = rootAssetCandidate;
+      }
+    }
   }
 
   fs.stat(filePath, (err, stats) => {

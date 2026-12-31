@@ -15,8 +15,49 @@
 /index.html
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 
+/vault
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/vault.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/prep
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/prep.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/goals
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/goals.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/videos
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/videos.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/dashboard
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/dashboard.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/privacy
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
 /privacy.html
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/css/*
+  Content-Type: text/css; charset=utf-8
+  Cache-Control: public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800
+
+/js/*
+  Content-Type: application/javascript; charset=utf-8
+  Cache-Control: public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800
 
 /data/catalog.json
   Content-Type: application/json; charset=utf-8

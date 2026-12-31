@@ -1,0 +1,702 @@
+/* ==========================================================================
+   PoDha ICSE — Obsidian Archival Ink & World Tree Design System (css/app.css)
+   Zero external font or image dependencies (100% CSP-native system typography)
+   ========================================================================== */
+
+:root {
+  --bg-obsidian: #050607;
+  --bg-obsidian-deep: #030405;
+  --surface-card: rgba(11, 13, 14, 0.80);
+  --surface-row: rgba(14, 17, 19, 0.84);
+  --surface-elevated: rgba(10, 12, 13, 0.86);
+  --ink-primary: #f4f5f4;
+  --ink-secondary: #a1a7a5;
+  --ink-muted: #6d7572;
+  --hairline: rgba(255, 255, 255, 0.09);
+  --hairline-hover: rgba(255, 255, 255, 0.20);
+  --hairline-strong: rgba(255, 255, 255, 0.16);
+  --accent-teal: #14b8a6;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  color-scheme: dark;
+  background-color: var(--bg-obsidian);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  max-width: 100%;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+}
+
+body {
+  position: relative;
+  max-width: 100%;
+  overflow-x: hidden;
+  font-family: var(--font-sans);
+  color: var(--ink-primary);
+  background-color: var(--bg-obsidian);
+  background-image: radial-gradient(ellipse 105% 80% at 58% 18%, #0b0d0f 0%, #050607 52%, #030405 100%);
+  background-attachment: fixed;
+}
+
+/* Tabular numbers across all counts, percentages, Best-of-5 scores & timers */
+.tabular-nums,
+.font-mono,
+[data-tabular] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   1. PROCEDURAL WORLD TREE BACKDROP LAYERS
+   ========================================================================== */
+#worldTreeCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+  pointer-events: none;
+}
+
+#paperGrainOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-repeat: repeat;
+  mix-blend-mode: screen;
+}
+
+.paper-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(ellipse 88% 78% at 50% 42%, transparent 46%, rgba(0, 0, 0, 0.62) 100%);
+}
+
+/* Ensure header, workspace, modals, and dock sit cleanly above the tree */
+header,
+#appWorkspaceShell {
+  position: relative;
+  z-index: 10;
+}
+
+header {
+  z-index: 40;
+}
+
+/* ==========================================================================
+   2. OBSIDIAN ARCHIVAL INK SURFACES
+   ========================================================================== */
+
+/* Elevated Floating Top Pill Bar, Mobile Pill Dock & Chrome */
+.lg-surface-bar {
+  background: var(--surface-elevated);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 16px 40px -14px rgba(0, 0, 0, 0.82);
+}
+
+/* Translucent Dark Archival Cards */
+.lg-surface-card {
+  background: var(--surface-card);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--hairline);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 14px 36px -16px rgba(0, 0, 0, 0.75);
+  transition: transform 0.22s var(--spring-ease), border-color 0.2s ease, background-color 0.2s ease;
+}
+
+a.lg-surface-card:hover,
+button.lg-surface-card:hover,
+.lg-specular:hover {
+  border-color: var(--hairline-hover);
+}
+
+/* Crisp High-Contrast Reading Rows & Item Cards */
+.lg-surface-content {
+  background: var(--surface-row);
+  border: 1px solid var(--hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: transform 0.2s var(--spring-ease), border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.lg-surface-content:hover {
+  background: rgba(20, 24, 27, 0.92);
+  border-color: var(--hairline-hover);
+}
+
+/* Deep Archival Hero Slab (Prep Tracker & Dashboard Hero Highlight) */
+.lg-surface-dark {
+  background: linear-gradient(145deg, rgba(13, 16, 18, 0.90) 0%, rgba(7, 9, 11, 0.94) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 20px 48px -18px rgba(0, 0, 0, 0.88);
+}
+
+/* Subtle Top-Left Archival Sheen on Hover */
+.lg-specular {
+  position: relative;
+  overflow: hidden;
+}
+.lg-specular::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(240px circle at 12% 8%, rgba(255, 255, 255, 0.065), transparent 65%);
+  opacity: 0;
+  transition: opacity 0.25s var(--spring-ease);
+}
+@media (hover: hover) {
+  .lg-specular:hover::after {
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================
+   3. MONUMENTAL TYPOGRAPHY, BUTTONS & PILLS (95% MONOCHROME / 5% TEAL)
+   ========================================================================== */
+.obs-hero-title {
+  font-size: clamp(2.5rem, 6vw, 4.6rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.03;
+  color: var(--ink-primary);
+  text-shadow: 0 2px 26px rgba(0, 0, 0, 0.88), 0 1px 4px rgba(0, 0, 0, 0.92);
+}
+
+.obs-serif-accent {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: #f4f5f4;
+}
+
+/* Inverted Solid White Primary CTA & Active Nav/Filter Pill */
+.lg-pill-active,
+.lg-pill-tint,
+.btn-ink-primary {
+  background: #ffffff !important;
+  color: #060708 !important;
+  border: 1px solid #ffffff !important;
+  box-shadow: 0 4px 16px -4px rgba(255, 255, 255, 0.20);
+}
+
+.lg-pill-active:hover,
+.btn-ink-primary:hover {
+  background: #e9eceb !important;
+  border-color: #e9eceb !important;
+}
+
+/* Dark Hairline Secondary Button */
+.btn-ink-secondary {
+  background: #101314;
+  color: var(--ink-primary);
+  border: 1px solid var(--hairline-strong);
+}
+
+.btn-ink-secondary:hover {
+  background: #181c1e;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* Quiet Hairline Filter / Subject Chip */
+.obs-chip {
+  background: rgba(11, 13, 14, 0.74);
+  color: var(--ink-secondary);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.obs-chip:hover {
+  color: var(--ink-primary);
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+/* 6px Surgical Subject Dot */
+.subj-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  display: inline-block;
+  flex-shrink: 0;
+  background-color: #a1a7a5;
+}
+.subj-dot[data-subj="Physics"]               { background-color: #38bdf8; }
+.subj-dot[data-subj="Chemistry"]             { background-color: #14b8a6; }
+.subj-dot[data-subj="Biology"]               { background-color: #34d399; }
+.subj-dot[data-subj="Mathematics"],
+.subj-dot[data-subj="Maths"]                 { background-color: #f4f5f4; }
+.subj-dot[data-subj="English"]               { background-color: #e2e8f0; }
+.subj-dot[data-subj="History & Civics"],
+.subj-dot[data-subj="HCG"]                   { background-color: #fbbf24; }
+.subj-dot[data-subj="Geography"]             { background-color: #2dd4bf; }
+.subj-dot[data-subj="Computer Applications"],
+.subj-dot[data-subj="Computer"]              { background-color: #5eead4; }
+.subj-dot[data-subj="Robotics & AI"]         { background-color: #94a3b8; }
+.subj-dot[data-subj="Top Schools Prelims"]   { background-color: #14b8a6; }
+.subj-dot[data-subj="All Books"]             { background-color: #cbd5e1; }
+
+/* Tactile Spring Micro-Interaction */
+.lg-spring {
+  transition: transform 0.22s var(--spring-ease), background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.22s var(--spring-ease);
+}
+.lg-spring:active {
+  transform: scale(0.97);
+}
+
+/* Command Search Shell & Dark Inputs */
+.lg-search-pill {
+  background: rgba(10, 12, 13, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 42px -18px rgba(0, 0, 0, 0.90);
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.22s var(--spring-ease);
+}
+
+.lg-search-pill:focus-within {
+  background: rgba(13, 16, 18, 0.94);
+  border-color: rgba(255, 255, 255, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 2px rgba(20, 184, 166, 0.22),
+    0 20px 46px -16px rgba(0, 0, 0, 0.94);
+}
+
+.obs-input {
+  background: #0d1012;
+  color: var(--ink-primary);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.obs-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.obs-input:focus {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.36);
+  box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.18);
+}
+
+select.obs-input option,
+select option {
+  background-color: #0d1012;
+  color: #f4f5f4;
+}
+
+/* ==========================================================================
+   4. MODALS, SLIDE-OVER SHEETS & MOBILE FLOATING PILL DOCK
+   ========================================================================== */
+.lg-modal-backdrop {
+  background: rgba(2, 3, 4, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.lg-modal-shell {
+  background: rgba(10, 12, 13, 0.92);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 24px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 28px 68px -16px rgba(0, 0, 0, 0.92);
+}
+
+.lg-mobile-dock {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 4px;
+  border-radius: 9999px;
+  z-index: 55;
+}
+
+.lg-bottom-scrim {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(86px + env(safe-area-inset-bottom, 0px));
+  z-index: 45;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(5, 6, 7, 0.95) 0%,
+    rgba(5, 6, 7, 0.62) 54%,
+    rgba(5, 6, 7, 0) 100%
+  );
+}
+
+.lg-main-mobile-pad {
+  padding-bottom: calc(98px + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 768px) {
+  .lg-main-mobile-pad {
+    padding-bottom: 2.5rem;
+  }
+}
+
+.mobile-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ==========================================================================
+   5. OPTIONAL ?tuner=1 LIGHT & INK LAB INSTRUMENT PANEL
+   ========================================================================== */
+.wt-tuner-root {
+  position: fixed;
+  right: 16px;
+  bottom: 18px;
+  z-index: 85;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 767px) {
+  .wt-tuner-root {
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+  }
+}
+
+.wt-tuner-panel {
+  width: 280px;
+  max-width: calc(100vw - 24px);
+  padding: 15px;
+  border-radius: 18px;
+  background: rgba(10, 12, 13, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 24px 56px -14px rgba(0, 0, 0, 0.92), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: opacity 0.2s var(--spring-ease), transform 0.2s var(--spring-ease);
+}
+
+.wt-tuner-panel.is-collapsed {
+  display: none;
+}
+
+.wt-tuner-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  margin-bottom: 11px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.wt-tuner-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-primary);
+}
+
+.wt-tuner-close {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: var(--ink-secondary);
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.wt-tuner-close:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.wt-tuner-row {
+  margin-bottom: 10px;
+}
+
+.wt-tuner-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 11px;
+  color: var(--ink-secondary);
+  margin-bottom: 4px;
+}
+
+.wt-tuner-val {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wt-tuner-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+.wt-tuner-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #050607;
+}
+.wt-tuner-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #050607;
+}
+
+.wt-tuner-tints {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.wt-tuner-tint-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+  padding: 5px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.wt-tuner-tint-btn.is-active {
+  background: #ffffff;
+  color: #060708;
+  border-color: #ffffff;
+  font-weight: 600;
+}
+
+.wt-tuner-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  padding: 7px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.wt-tuner-switch {
+  appearance: none;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  position: relative;
+  cursor: pointer;
+}
+.wt-tuner-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: #f4f5f4;
+  transition: transform 0.18s var(--spring-ease);
+}
+.wt-tuner-switch[aria-checked="true"] {
+  background: #ffffff;
+  border-color: #ffffff;
+}
+.wt-tuner-switch[aria-checked="true"]::after {
+  transform: translateX(15px);
+  background: #060708;
+}
+
+.wt-tuner-regrow {
+  width: 100%;
+  margin-top: 6px;
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  background: #101314;
+  color: #f4f5f4;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.wt-tuner-regrow:hover {
+  background: #ffffff;
+  color: #060708;
+  border-color: #ffffff;
+}
+
+.wt-tuner-trigger {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  background: rgba(10, 12, 13, 0.88);
+  color: #f4f5f4;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 9px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.wt-tuner-trigger:hover {
+  border-color: rgba(255, 255, 255, 0.40);
+  background: rgba(18, 22, 24, 0.95);
+}
+
+/* ==========================================================================
+   6. UTILITIES, DENSITY, HIGHLIGHTING, SECURITY & ACCESSIBILITY
+   ========================================================================== */
+html.density-compact .density-row {
+  padding-top: 0.5rem !important;
+  padding-bottom: 0.5rem !important;
+}
+html.density-compact .density-card {
+  padding: 0.75rem !important;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.custom-scrollbar::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+@media (max-width: 767px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}
+
+mark.search-highlight {
+  background-color: rgba(20, 184, 166, 0.24);
+  color: #ffffff;
+  padding: 0.05em 0.22em;
+  border-radius: 0.25rem;
+  font-weight: 600;
+}
+
+.secure-shield {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+input, select, textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@media print {
+  body.pdf-viewer-open, body.pdf-viewer-open * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+}
+
+/* Manual Reduce Glass Toggle & OS Reduced Transparency (Obsidian High-Contrast Solid) */
+html.reduce-glass .lg-surface-bar,
+html.reduce-glass .lg-surface-card,
+html.reduce-glass .lg-surface-content,
+html.reduce-glass .lg-modal-shell,
+html.reduce-glass .lg-surface-dark {
+  background: #0c0e10 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+html.reduce-glass .lg-modal-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(3, 4, 5, 0.86) !important;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .lg-surface-bar,
+  .lg-surface-card,
+  .lg-surface-content,
+  .lg-modal-shell,
+  .lg-surface-dark {
+    background: #0c0e10 !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+  }
+  .lg-modal-backdrop {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(3, 4, 5, 0.86) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .lg-spring:active {
+    transform: none !important;
+  }
+}
