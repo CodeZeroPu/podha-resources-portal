@@ -1,0 +1,42 @@
+name: Sync r/ICSE Study Releases
+
+on:
+  schedule:
+    # Runs every 4 hours (off-minute to avoid GitHub Actions load spikes)
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-reddit-feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Fetch & filter r/ICSE study-material releases
+        run: node scripts/fetch_reddit_releases.mjs
+        env:
+          REDDIT_USER_AGENT: 'github-actions:icse-podha-study-portal:v2.1 (automated study feed)'
+          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
+          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
+
+      - name: Commit updated public/data/reddit-releases.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/reddit-releases.json
+          if git diff --staged --quiet; then
+            echo "No new r/ICSE releases to commit."
+          else
+            git commit -m "chore(feed): sync r/ICSE study releases [skip ci]"
+            git push
+          fi

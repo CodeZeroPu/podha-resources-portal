@@ -5,7 +5,9 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js",
+    "build": "node scripts/build_public.mjs",
+    "sync:reddit": "node scripts/fetch_reddit_releases.mjs",
+    "check": "node --check server.js && node --check scripts/build_public.mjs && node --check scripts/fetch_reddit_releases.mjs",
     "sync": "python sync_library.py"
   },
   "engines": {

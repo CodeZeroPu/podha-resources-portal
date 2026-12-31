@@ -4,17 +4,19 @@
  * Provides:
  *  - GET /healthz            : Live health & configuration status (zero secrets exposed)
  *  - GET /api/config         : Public non-secret client configuration
- *  - GET /api/files          : Live flattened list of all files uploaded via Telegram bot
- *  - GET /api/stream/:fileId : Secure streaming proxy for Telegram PDFs with CORS & Range support
- *  - GET /api/resolve/:fileId: Resolves Telegram file path & metadata with caching
- *  - GET /api/catalog        : Live hierarchical catalog from catalog.json (verified session required)
+ *  - GET /api/youtube-search : Server-cached ICSE video search (YouTube Data API v3 + curated fallback)
+ *  - GET /api/reddit-releases: Cached r/ICSE study-material releases feed
+ *  - GET /api/files          : Sanitized flattened catalog list for search & browsing
+ *  - GET /api/stream/:fileId : Secure streaming proxy for Telegram PDFs (verified session required)
+ *  - GET /api/resolve/:fileId: Resolves Telegram file metadata (verified session required)
+ *  - GET /api/catalog        : Sanitized hierarchical catalog from catalog.json
  *  - GET /api/stats          : Summary statistics (total files, folders, subjects)
  *  - GET /api/shorten-url    : Issues signed verification nonce cookie & ShrinkMe redirect URL (fails closed)
  *  - POST /api/verify/complete : Validates signed nonce/token & issues 24h HttpOnly access session cookie
  *  - GET /api/verify/status  : Checks whether current HttpOnly access session cookie is valid
  *  - POST /api/verify/logout : Clears HttpOnly verification/session cookies
  *  - POST /api/files         : Ingest new files uploaded via Telegram bot in real-time
- *  - Static file serving     : index.html (verified session required), verify.html, etc.
+ *  - Static file serving     : Separated static frontend assets from ./public/ (Cloudflare Pages ready)
  */
 
 const http = require('http');
@@ -51,12 +53,17 @@ const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT) || 3000;
 const BASE_URL = (process.env.BASE_URL || '').replace(/\/+$/, '');
+const PUBLIC_DIR = path.join(__dirname, 'public');
 const CATALOG_PATH = path.join(__dirname, 'catalog.json');
+const REDDIT_RELEASES_PATH = path.join(PUBLIC_DIR, 'data', 'reddit-releases.json');
 const SERVER_STARTED_AT = Date.now();
 
 // ShrinkMe API Token & Verification Monetization Configuration (set via environment variables)
 const SHRINKME_API_TOKEN = (process.env.SHRINKME_API_TOKEN || '').trim();
 const SHRINKME_SHORTENED_URL = (process.env.SHRINKME_SHORTENED_URL || '').trim();
+
+// Optional YouTube Data API v3 Key (server-side only; falls back to curated ICSE catalog when unset)
+const YOUTUBE_API_KEY = (process.env.YOUTUBE_API_KEY || '').trim();
 
 // Telegram Bot Configuration (Kept secure on backend via environment variables, never hardcoded)
 const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || process.env.BOT_TOKEN || '').trim();
@@ -148,6 +155,12 @@ const RATE_LIMIT_POLICIES = {
     windowMs: 15 * 60 * 1000,
     max: Math.max(1, Number(process.env.RATE_LIMIT_INGEST_MAX) || 30),
     message: 'Too many file ingest requests.'
+  },
+  youtubeSearch: {
+    key: 'youtube-search',
+    windowMs: 5 * 60 * 1000,
+    max: Math.max(1, Number(process.env.RATE_LIMIT_YOUTUBE_MAX) || 45),
+    message: 'Too many video search requests. Please wait a moment and try again.'
   }
 };
 
@@ -229,7 +242,7 @@ function sanitizeErrorMessage(msg) {
   if (!msg || typeof msg !== 'string') return 'Upstream service error';
   return msg
     .replace(/bot\d+:[A-Za-z0-9_-]+/gi, 'bot[REDACTED]')
-    .replace(/([?&]api=)[^&\s]+/gi, '$1[REDACTED]');
+    .replace(/([?&](?:api|key)=)[^&\s]+/gi, '$1[REDACTED]');
 }
 
 function applySecurityHeaders(req, res) {
@@ -784,6 +797,232 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
+// ============================================================================
+// SERVER-CACHED YOUTUBE VIDEO SEARCH + CURATED ICSE CLASS 10 FALLBACK CATALOG
+// ============================================================================
+const youtubeSearchCache = new Map();
+const YOUTUBE_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const MAX_YOUTUBE_CACHE_ENTRIES = 250;
+
+const CURATED_ICSE_VIDEOS = [
+  {
+    videoId: 'MCOOJymaubo',
+    title: 'Calorimetry Complete Chapter in One Shot | Class 10 Physics | ICSE Board',
+    channel: 'ICSE Wallah 9 & 10',
+    subject: 'Physics',
+    tags: ['physics', 'calorimetry', 'heat', 'specific heat', 'latent heat', 'numericals', 'one shot']
+  },
+  {
+    videoId: '428ft-CQwpM',
+    title: 'Refraction of Light at Plane Surfaces Complete Chapter | ICSE Class 10 Physics',
+    channel: 'ICSE Wallah 9 & 10',
+    subject: 'Physics',
+    tags: ['physics', 'refraction', 'light', 'optics', 'prism', 'critical angle', 'tir', 'ray diagram']
+  },
+  {
+    videoId: 'ac_2nsn6pNI',
+    title: 'Electricity Full Chapter in 30 Mins — Important Concepts & Questions | ICSE Class 10',
+    channel: 'ICSE Wallah 9 & 10',
+    subject: 'Physics',
+    tags: ['physics', 'electricity', 'current', 'circuits', 'resistance', 'ohm', 'power']
+  },
+  {
+    videoId: 'n6mqxJEp06c',
+    title: 'Organic Chemistry One Shot | Complete Chapter Revision | ICSE Class 10 Chemistry',
+    channel: 'Sir Tarun Rupani',
+    subject: 'Chemistry',
+    tags: ['chemistry', 'organic', 'iupac', 'alkanes', 'alkenes', 'alkynes', 'alcohols', 'carboxylic']
+  },
+  {
+    videoId: 'eZxqMDr6cwE',
+    title: 'Study of Compounds — Ammonia, Nitric & Sulphuric Acid in One Shot | ICSE Class 10',
+    channel: 'ICSE Wallah 9 & 10',
+    subject: 'Chemistry',
+    tags: ['chemistry', 'compounds', 'ammonia', 'nitric acid', 'sulphuric acid', 'hcl', 'haber', 'ostwald']
+  },
+  {
+    videoId: 'xpM28trfzSo',
+    title: 'Genetics: Some Basic Fundamentals Complete Chapter | ICSE Class 10 Biology',
+    channel: 'ICSE Wallah 9 & 10',
+    subject: 'Biology',
+    tags: ['biology', 'genetics', 'mendel', 'punnett', 'chromosomes', 'inheritance', 'dna']
+  },
+  {
+    videoId: 'Ld4AJz2ayww',
+    title: 'Circulatory System Complete Chapter | ICSE Class 10 Biology',
+    channel: 'ICSE Wallah 9 & 10',
+    subject: 'Biology',
+    tags: ['biology', 'circulatory', 'heart', 'blood', 'double circulation', 'diagrams']
+  },
+  {
+    videoId: 'TGT0rQRGoiw',
+    title: 'Master Trigonometry in One Shot — ICSE Class 10 Maths in 30 Minutes',
+    channel: 'ICSE 9 & 10 by Unacademy',
+    subject: 'Mathematics',
+    tags: ['maths', 'mathematics', 'trigonometry', 'identities', 'heights and distances']
+  },
+  {
+    videoId: 'JwLBFvw5owU',
+    title: 'Matrices One Shot | ICSE Class 10 Maths | PYQs & Competency Questions',
+    channel: 'Clarify Knowledge',
+    subject: 'Mathematics',
+    tags: ['maths', 'mathematics', 'matrices', 'algebra', 'multiplication', 'pyqs']
+  },
+  {
+    videoId: 'ETzNsabQ26M',
+    title: 'Complete Topography in One Shot — 10 Marks Guaranteed | ICSE Class 10 Geography',
+    channel: 'ICSE 9 & 10 by Unacademy',
+    subject: 'Geography',
+    tags: ['geography', 'topography', 'toposheet', 'g43s7', 'g43s10', 'grid reference', 'map']
+  },
+  {
+    videoId: 'QqI-D79u794',
+    title: 'Objects & OOP in Java Explained with Examples | ICSE Computer Applications',
+    channel: 'SkillUni By Abbas',
+    subject: 'Computer Applications',
+    tags: ['computer', 'java', 'oop', 'objects', 'classes', 'bluej', 'programming']
+  },
+  {
+    videoId: 'RcFDrt8YSug',
+    title: 'The First War of Independence 1857 Complete Chapter | ICSE Class 10 History',
+    channel: 'ICSE Wallah 9 & 10',
+    subject: 'History & Civics',
+    tags: ['history', 'civics', '1857', 'revolt', 'independence', 'nationalism']
+  },
+  {
+    videoId: 'V-RO5dFTaf4',
+    title: 'Julius Caesar Act 3 Complete Explanation & Scene Analysis | ICSE Class 10 English',
+    channel: 'ICSE Class 9 & 10',
+    subject: 'English',
+    tags: ['english', 'literature', 'julius caesar', 'act 3', 'shakespeare', 'drama', 'treasure chest']
+  }
+];
+
+function decodeBasicEntities(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#039;|&apos;/g, "'")
+    .trim();
+}
+
+function formatVideoCard(entry) {
+  const id = String(entry.videoId || '').trim();
+  return {
+    videoId: id,
+    title: decodeBasicEntities(entry.title || 'ICSE Study Lecture'),
+    channel: decodeBasicEntities(entry.channel || 'ICSE Educator'),
+    subject: entry.subject || 'ICSE Class 10',
+    thumbnailUrl: `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`,
+    watchUrl: `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`
+  };
+}
+
+function searchCuratedIcseVideos(rawQuery) {
+  const q = String(rawQuery || '').toLowerCase().trim();
+  if (!q) {
+    return CURATED_ICSE_VIDEOS.slice(0, 9).map(formatVideoCard);
+  }
+  const keywords = q.split(/\s+/).filter(Boolean);
+  const scored = CURATED_ICSE_VIDEOS.map(video => {
+    const haystack = `${video.title} ${video.subject} ${video.channel} ${(video.tags || []).join(' ')}`.toLowerCase();
+    let score = 0;
+    for (const kw of keywords) {
+      if (video.subject.toLowerCase().includes(kw)) score += 4;
+      if ((video.tags || []).some(t => t.includes(kw))) score += 3;
+      if (video.title.toLowerCase().includes(kw)) score += 3;
+      else if (haystack.includes(kw)) score += 1;
+    }
+    return { video, score };
+  }).filter(entry => entry.score > 0);
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, 9).map(entry => formatVideoCard(entry.video));
+}
+
+function fetchYoutubeApiSearch(rawQuery) {
+  return new Promise((resolve, reject) => {
+    if (!YOUTUBE_API_KEY) {
+      return resolve(null);
+    }
+    const cleanQ = String(rawQuery || '').trim();
+    const scopedQ = cleanQ
+      ? (/icse/i.test(cleanQ) ? cleanQ : `ICSE Class 10 ${cleanQ}`)
+      : 'ICSE Class 10 one shot revision';
+
+    const apiUrl =
+      `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&safeSearch=strict&maxResults=9&relevanceLanguage=en` +
+      `&q=${encodeURIComponent(scopedQ)}&key=${encodeURIComponent(YOUTUBE_API_KEY)}`;
+
+    https.get(apiUrl, (apiRes) => {
+      let body = '';
+      apiRes.on('data', chunk => { body += chunk; });
+      apiRes.on('end', () => {
+        if (apiRes.statusCode !== 200) {
+          return reject(new Error(`YouTube API status ${apiRes.statusCode}`));
+        }
+        try {
+          const parsed = JSON.parse(body);
+          const items = Array.isArray(parsed.items) ? parsed.items : [];
+          const cards = items
+            .filter(it => it && it.id && typeof it.id.videoId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(it.id.videoId))
+            .map(it => formatVideoCard({
+              videoId: it.id.videoId,
+              title: it.snippet && it.snippet.title,
+              channel: it.snippet && it.snippet.channelTitle,
+              subject: cleanQ || 'ICSE Class 10'
+            }));
+          resolve(cards);
+        } catch (err) {
+          reject(err);
+        }
+      });
+    }).on('error', reject);
+  });
+}
+
+async function resolveYoutubeSearch(rawQuery) {
+  const normalizedQ = String(rawQuery || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+  const cacheKey = `${YOUTUBE_API_KEY ? 'api' : 'curated'}:${normalizedQ.toLowerCase()}`;
+  const now = Date.now();
+
+  const cached = youtubeSearchCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return { items: cached.items, source: cached.source, cached: true, query: normalizedQ };
+  }
+
+  if (YOUTUBE_API_KEY) {
+    try {
+      const apiItems = await fetchYoutubeApiSearch(normalizedQ);
+      if (Array.isArray(apiItems) && apiItems.length > 0) {
+        if (youtubeSearchCache.size >= MAX_YOUTUBE_CACHE_ENTRIES) {
+          const oldestKey = youtubeSearchCache.keys().next().value;
+          if (oldestKey) youtubeSearchCache.delete(oldestKey);
+        }
+        youtubeSearchCache.set(cacheKey, {
+          items: apiItems,
+          source: 'youtube-api',
+          expiresAt: now + YOUTUBE_CACHE_TTL_MS
+        });
+        return { items: apiItems, source: 'youtube-api', cached: false, query: normalizedQ };
+      }
+    } catch (err) {
+      console.warn('[YouTubeSearch] Falling back to curated ICSE catalog:', sanitizeErrorMessage(err.message));
+    }
+  }
+
+  const curatedItems = searchCuratedIcseVideos(normalizedQ);
+  youtubeSearchCache.set(cacheKey, {
+    items: curatedItems,
+    source: 'curated-icse',
+    expiresAt: now + YOUTUBE_CACHE_TTL_MS
+  });
+  return { items: curatedItems, source: 'curated-icse', cached: false, query: normalizedQ };
+}
+
 // Lightweight cached catalog count for fast, unthrottled /healthz responses
 let cachedHealthCatalogCount = { mtimeMs: -1, count: 0 };
 function getFastCatalogFileCount() {
@@ -844,6 +1083,7 @@ const server = http.createServer((req, res) => {
         telegramBotConfigured: Boolean(TELEGRAM_BOT_TOKEN),
         telegramChannelConfigured: Boolean(TELEGRAM_CHANNEL_ID),
         shrinkmeConfigured: Boolean(SHRINKME_API_TOKEN || isValidExternalShrinkMeUrl(SHRINKME_SHORTENED_URL, BASE_URL)),
+        youtubeApiConfigured: Boolean(YOUTUBE_API_KEY),
         baseUrlConfigured: Boolean(BASE_URL)
       }
     }));
@@ -1127,16 +1367,67 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/files (Verified Session Required) ---
+  // --- API: GET /api/youtube-search?q= (Server-cached + Curated ICSE fallback) ---
+  if (pathname === '/api/youtube-search' && req.method === 'GET') {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.youtubeSearch)) return;
+    const rawQuery = reqUrl.searchParams.get('q') || '';
+    resolveYoutubeSearch(rawQuery)
+      .then(result => {
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=300, stale-while-revalidate=900'
+        });
+        res.end(JSON.stringify({
+          ok: true,
+          query: result.query,
+          source: result.source,
+          cached: result.cached,
+          items: result.items
+        }));
+      })
+      .catch(err => {
+        console.error('[YouTubeSearch] Unexpected error:', sanitizeErrorMessage(err.message));
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=120'
+        });
+        res.end(JSON.stringify({
+          ok: true,
+          query: rawQuery,
+          source: 'curated-icse',
+          cached: false,
+          items: searchCuratedIcseVideos(rawQuery)
+        }));
+      });
+    return;
+  }
+
+  // --- API: GET /api/reddit-releases (Edge-cacheable r/ICSE study feed) ---
+  if (pathname === '/api/reddit-releases' && req.method === 'GET') {
+    try {
+      if (fs.existsSync(REDDIT_RELEASES_PATH)) {
+        const rawFeed = fs.readFileSync(REDDIT_RELEASES_PATH, 'utf8');
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=300, stale-while-revalidate=1800'
+        });
+        res.end(rawFeed);
+        return;
+      }
+    } catch (_) {}
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=60'
+    });
+    res.end(JSON.stringify({ subreddit: 'r/ICSE', updatedAt: null, count: 0, items: [] }));
+    return;
+  }
+
+  // --- API: GET /api/files (Sanitized catalog metadata for edge-speed search & browsing) ---
   if (pathname === '/api/files' && req.method === 'GET') {
-    if (!getVerifiedSession(req)) {
-      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to view study files.' }));
-      return;
-    }
     const catalog = readCatalog();
     const files = flattenCatalog(catalog);
-    
+
     // Server-side search filter support
     const query = (reqUrl.searchParams.get('q') || '').toLowerCase().trim();
     let result = files;
@@ -1150,20 +1441,21 @@ const server = http.createServer((req, res) => {
       });
     }
 
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=120, stale-while-revalidate=600'
+    });
     res.end(JSON.stringify(result));
     return;
   }
 
-  // --- API: GET /api/catalog (Verified Session Required, Sanitized) ---
+  // --- API: GET /api/catalog (Sanitized hierarchical catalog) ---
   if (pathname === '/api/catalog' && req.method === 'GET') {
-    if (!getVerifiedSession(req)) {
-      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to view the catalog.' }));
-      return;
-    }
     const catalog = sanitizeCatalogTree(readCatalog());
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=60' });
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=300, stale-while-revalidate=1800'
+    });
     res.end(JSON.stringify(catalog));
     return;
   }
@@ -1297,54 +1589,63 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- STATIC FILE SERVING ---
+  // --- STATIC FRONTEND SERVING (Separated into ./public for Cloudflare Pages parity) ---
   const requestedPath = pathname === '/' ? '/index.html' : pathname;
 
-  // Server-side verification enforcement for the portal & sanitized catalog JSON
-  if (requestedPath === '/index.html' && !getVerifiedSession(req)) {
-    res.writeHead(302, { 'Location': '/verify.html', 'Cache-Control': 'no-store' });
-    res.end();
-    return;
-  }
-  if (requestedPath === '/catalog.json') {
-    if (!getVerifiedSession(req)) {
-      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to access catalog data.' }));
-      return;
-    }
+  // Serve sanitized catalog JSON at both /data/catalog.json and legacy /catalog.json
+  if (requestedPath === '/data/catalog.json' || requestedPath === '/catalog.json') {
     const sanitized = sanitizeCatalogTree(readCatalog());
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=60' });
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=300, stale-while-revalidate=3600'
+    });
     res.end(JSON.stringify(sanitized));
     return;
   }
 
-  let filePath = path.resolve(__dirname, '.' + requestedPath);
-
-  // Block path traversal, hidden files/directories (.env, .git, etc.), and backend/script files
-  const relPath = path.relative(__dirname, filePath);
-  const pathSegments = relPath.split(path.sep);
-  const extLower = path.extname(filePath).toLowerCase();
-  const blockedFiles = new Set(['server.js', 'package.json', 'package-lock.json', 'generate_json.js', 'parse_tree.js']);
-  const isHidden = pathSegments.some(seg => seg.startsWith('.'));
-  const isBlockedScript = extLower === '.py' || blockedFiles.has(path.basename(filePath).toLowerCase());
-
-  if (relPath.startsWith('..') || path.isAbsolute(relPath) || isHidden || isBlockedScript) {
-    res.writeHead(403, { 'Content-Type': 'text/plain' });
+  // Never serve Cloudflare _headers config file itself over HTTP
+  if (path.basename(requestedPath).startsWith('_')) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
   }
 
+  // Resolve strictly inside ./public (with safe fallback ONLY for index.html / verify.html at root)
+  let filePath = path.resolve(PUBLIC_DIR, '.' + requestedPath);
+  const relPublic = path.relative(PUBLIC_DIR, filePath);
+  const isInsidePublic = !relPublic.startsWith('..') && !path.isAbsolute(relPublic);
+  const pathSegments = relPublic.split(path.sep);
+  const isHidden = pathSegments.some(seg => seg.startsWith('.'));
+
+  if (!isInsidePublic || isHidden) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Forbidden');
+    return;
+  }
+
+  if (!fs.existsSync(filePath) && (requestedPath === '/index.html' || requestedPath === '/verify.html')) {
+    filePath = path.resolve(__dirname, '.' + requestedPath);
+  }
+
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {
-      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('404 Not Found');
       return;
     }
 
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    const cacheControl = ext === '.html'
+      ? 'public, max-age=0, s-maxage=300, must-revalidate'
+      : ext === '.json'
+        ? 'public, max-age=300, stale-while-revalidate=1800'
+        : 'public, max-age=3600';
 
-    res.writeHead(200, { 'Content-Type': contentType });
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControl
+    });
     fs.createReadStream(filePath).pipe(res);
   });
 });
@@ -1357,6 +1658,8 @@ if (require.main === module) {
     console.log(`🌐 Base URL            : ${displayUrl}`);
     console.log(`❤️  Health Check        : ${displayUrl}/healthz`);
     console.log(`📡 Live API Files      : ${displayUrl}/api/files`);
+    console.log(`🎬 YouTube Search API  : ${displayUrl}/api/youtube-search?q=physics`);
+    console.log(`📰 r/ICSE Releases     : ${displayUrl}/data/reddit-releases.json`);
     console.log(`⚡ Secure Stream Proxy : ${displayUrl}/api/stream/:fileId`);
     console.log(`📊 Catalog Statistics  : ${displayUrl}/api/stats`);
     console.log(`======================================================\n`);
@@ -1378,6 +1681,9 @@ module.exports = {
   applyRateLimit,
   RATE_LIMIT_BUCKETS,
   RATE_LIMIT_POLICIES,
+  CURATED_ICSE_VIDEOS,
+  searchCuratedIcseVideos,
+  resolveYoutubeSearch,
   signSignedPayload,
   verifySignedPayload,
   getVerifiedSession,

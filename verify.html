@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Access Verification — ICSE PoDha</title>
+  <!-- Optional backend API origin when static frontend is deployed separately on Cloudflare Pages -->
+  <meta name="podha-api-origin" content="">
 
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -471,9 +473,17 @@
       SESSION_REF: 'podha_session_ref_key'
     };
 
-    const API_BASE = (window.location.origin && window.location.protocol.startsWith('http'))
-      ? window.location.origin
-      : '';
+    const CONFIGURED_API_ORIGIN = (
+      (document.querySelector('meta[name="podha-api-origin"]') || {}).content || ''
+    ).trim().replace(/\/+$/, '');
+    const API_BASE = CONFIGURED_API_ORIGIN || (
+      (window.location.origin && window.location.protocol.startsWith('http'))
+        ? window.location.origin
+        : ''
+    );
+    const FETCH_CREDENTIALS = CONFIGURED_API_ORIGIN && CONFIGURED_API_ORIGIN !== window.location.origin
+      ? 'include'
+      : 'same-origin';
 
     function isValidExternalShrinkMeUrl(rawUrl) {
       if (!rawUrl || typeof rawUrl !== 'string') return false;
@@ -555,7 +565,7 @@
       try {
         const res = await fetch(`${API_BASE}/api/verify/complete`, {
           method: 'POST',
-          credentials: 'same-origin',
+          credentials: FETCH_CREDENTIALS,
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ vtoken: vtoken || '' })
@@ -691,7 +701,7 @@
       }
       const res = await fetch(`${API_BASE}/api/shorten-url`, {
         method: 'GET',
-        credentials: 'same-origin',
+        credentials: FETCH_CREDENTIALS,
         cache: 'no-store'
       });
       const data = await res.json().catch(() => ({}));
@@ -851,7 +861,7 @@
         try {
           const statusRes = await fetch(`${API_BASE}/api/verify/status`, {
             method: 'GET',
-            credentials: 'same-origin',
+            credentials: FETCH_CREDENTIALS,
             cache: 'no-store'
           });
           const statusData = await statusRes.json().catch(() => ({}));

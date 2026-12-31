@@ -1,0 +1,29 @@
+# Cloudflare Pages Edge Caching & Security Headers for ICSE PoDha
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  X-DNS-Prefetch-Control: off
+  Cross-Origin-Opener-Policy: same-origin
+
+/
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/index.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/verify.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/data/reddit-releases.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300, s-maxage=600, stale-while-revalidate=1800
+
+/data/catalog.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300, s-maxage=1800, stale-while-revalidate=86400
+
+/api/*
+  Cache-Control: no-store

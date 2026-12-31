@@ -1,0 +1,3121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ICSE PoDha — Live Study Resource Vault</title>
+  <!-- Optional backend API origin when static frontend is deployed separately on Cloudflare Pages -->
+  <meta name="podha-api-origin" content="">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: {
+              primary: '#0f172a',
+              secondary: '#475569',
+              muted: '#64748b'
+            },
+            accent: {
+              primary: '#4f46e5',
+              hover: '#4338ca',
+              sky: '#0284c7'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- PDF.js CDN (Secure Canvas-Based Rendering Engine) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+  </script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --ink-primary: #0f172a;
+      --ink-secondary: #475569;
+      --ink-muted: #64748b;
+      --glass-bg: rgba(255, 255, 255, 0.72);
+      --glass-bg-strong: rgba(255, 255, 255, 0.86);
+      --glass-bg-subtle: rgba(255, 255, 255, 0.54);
+      --glass-border: rgba(255, 255, 255, 0.85);
+      --glass-hairline: rgba(15, 23, 42, 0.08);
+      --glass-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.04);
+      --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: var(--ink-primary);
+      background-color: #f4f7fb;
+      overflow-x: hidden;
+    }
+
+    /* Ambient Luminous Mesh Background (Glass Mode) */
+    body.theme-glass::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(48rem 48rem at 8% -6%, rgba(125, 211, 252, 0.34), transparent 62%),
+        radial-gradient(44rem 44rem at 92% 4%, rgba(165, 180, 252, 0.32), transparent 60%),
+        radial-gradient(42rem 42rem at 76% 88%, rgba(216, 180, 254, 0.24), transparent 60%),
+        radial-gradient(38rem 38rem at 16% 86%, rgba(153, 246, 228, 0.22), transparent 58%),
+        linear-gradient(180deg, #f8fafc 0%, #f1f5fb 52%, #f8fafc 100%);
+    }
+
+    /* Clean Solid Light Mode */
+    body.theme-light {
+      background-color: #f8fafc;
+    }
+    body.theme-light::before {
+      content: none;
+    }
+
+    /* Frosted-White Glass Surfaces */
+    .glass-nav {
+      background: rgba(255, 255, 255, 0.76);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.7), 0 4px 20px -8px rgba(15, 23, 42, 0.06);
+    }
+
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid var(--glass-hairline);
+      box-shadow: var(--glass-inset), var(--glass-shadow);
+    }
+
+    .glass-card {
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid var(--glass-hairline);
+      box-shadow: var(--glass-inset), 0 6px 20px -10px rgba(15, 23, 42, 0.08);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+    }
+
+    .glass-card:hover {
+      background: rgba(255, 255, 255, 0.88);
+      border-color: rgba(79, 70, 229, 0.28);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.98), 0 14px 30px -14px rgba(79, 70, 229, 0.16);
+      transform: translateY(-1px);
+    }
+
+    .glass-subtle {
+      background: var(--glass-bg-subtle);
+      backdrop-filter: blur(12px) saturate(150%);
+      -webkit-backdrop-filter: blur(12px) saturate(150%);
+      border: 1px solid var(--glass-hairline);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    }
+
+    .glass-modal-backdrop {
+      background: rgba(15, 23, 42, 0.36);
+      backdrop-filter: blur(10px) saturate(140%);
+      -webkit-backdrop-filter: blur(10px) saturate(140%);
+    }
+
+    .glass-modal {
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(22px) saturate(170%);
+      -webkit-backdrop-filter: blur(22px) saturate(170%);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.98), 0 28px 64px -18px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    }
+
+    /* Clean Light Mode Overrides (No blur overhead, crisp high-contrast surfaces) */
+    body.theme-light .glass-nav {
+      background: #ffffff;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      border-bottom: 1px solid #e2e8f0;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    body.theme-light .glass-panel,
+    body.theme-light .glass-card,
+    body.theme-light .glass-modal {
+      background: #ffffff;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.05);
+    }
+
+    body.theme-light .glass-card:hover {
+      background: #ffffff;
+      border-color: rgba(79, 70, 229, 0.38);
+      box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.1);
+    }
+
+    body.theme-light .glass-subtle {
+      background: #f8fafc;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      border: 1px solid #e2e8f0;
+      box-shadow: none;
+    }
+
+    /* Custom Scrollbar */
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.04);
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.32);
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.52);
+    }
+
+    /* Skeleton Shimmer */
+    @keyframes glassShimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .skeleton-bar {
+      background: linear-gradient(90deg, rgba(148, 163, 184, 0.16) 25%, rgba(255, 255, 255, 0.72) 50%, rgba(148, 163, 184, 0.16) 75%);
+      background-size: 200% 100%;
+      animation: glassShimmer 1.5s infinite linear;
+      border-radius: 0.5rem;
+    }
+
+    /* Search Term Highlighting */
+    mark.search-highlight {
+      background-color: rgba(254, 240, 138, 0.85);
+      color: #78350f;
+      padding: 0.05em 0.25em;
+      border-radius: 0.25rem;
+      font-weight: 600;
+    }
+
+    /* Print Protection: Blocks print dialog & screen print actions */
+    @media print {
+      body, html, * {
+        display: none !important;
+        visibility: hidden !important;
+      }
+    }
+
+    /* Anti-Selection & Anti-Drag on Secure Elements */
+    .secure-shield {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    input, select, textarea {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    /* Translucent Security Watermark Pattern */
+    .watermark-overlay {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(79, 70, 229, 0.02),
+        rgba(79, 70, 229, 0.02) 80px,
+        rgba(79, 70, 229, 0.045) 80px,
+        rgba(79, 70, 229, 0.045) 160px
+      );
+    }
+
+    /* Respect prefers-reduced-motion */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+      }
+      .glass-card:hover {
+        transform: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="theme-glass min-h-screen text-slate-900 flex flex-col antialiased selection:bg-indigo-200 selection:text-slate-900 secure-shield">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-40 glass-nav">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+      <!-- Logo & Brand -->
+      <div class="flex items-center space-x-3 shrink-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-sky-500 flex items-center justify-center shadow-md shadow-indigo-500/20 text-white font-black text-lg ring-1 ring-white/50">
+          P
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-slate-900 text-base tracking-tight">ICSE PoDha</span>
+            <span class="bg-emerald-50 text-emerald-700 border border-emerald-200/90 text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              Live Vault
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 hidden sm:block">Class 10 Curated Study Repository</p>
+        </div>
+      </div>
+
+      <!-- Navigation & Mode Switcher Tabs -->
+      <nav aria-label="Primary navigation" class="hidden md:flex items-center glass-subtle p-1 rounded-xl text-xs font-medium">
+        <button
+          id="tabDashboard"
+          onclick="switchTab('dashboard')"
+          class="px-3.5 py-1.5 rounded-lg transition-all bg-slate-900 text-white shadow-sm flex items-center gap-1.5"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/>
+          </svg>
+          Resource Vault
+        </button>
+        <button
+          id="tabVerification"
+          onclick="switchTab('verification')"
+          class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/70 transition-all flex items-center gap-1.5"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+          </svg>
+          Verification Portal
+        </button>
+      </nav>
+
+      <!-- Session Status, Theme Toggle & Quick Actions -->
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- Light / Glass Toggle -->
+        <button
+          id="themeToggleBtn"
+          onclick="toggleSurfaceTheme()"
+          title="Switch between Frosted Glass and Clean Light mode"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl glass-subtle text-slate-700 hover:text-slate-900 text-xs font-semibold transition"
+          aria-pressed="true"
+        >
+          <svg id="themeIconGlass" class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
+          </svg>
+          <svg id="themeIconLight" class="w-3.5 h-3.5 text-amber-500 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+          </svg>
+          <span id="themeToggleLabel" class="hidden sm:inline">Glass</span>
+        </button>
+
+        <!-- Verification Tutorial Modal Trigger -->
+        <button
+          onclick="openTutorialModal()"
+          title="Watch verification guide"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl glass-subtle text-slate-700 hover:text-indigo-700 text-xs font-semibold transition"
+        >
+          <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+          <span class="hidden lg:inline">Guide</span>
+        </button>
+
+        <!-- Live Session Status Badge -->
+        <div id="sessionBadge" class="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-amber-50/90 border border-amber-200/80 rounded-xl text-amber-700 text-xs font-semibold">
+          <span id="sessionBadgeDot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+          <span id="sessionTimerText">PDF Vault Locked</span>
+        </div>
+
+        <!-- Lock / Unlock Portal Button -->
+        <button
+          id="sessionActionBtn"
+          onclick="handleSessionActionClick()"
+          title="Verify 24-hour access for PDF streaming"
+          class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-indigo-600 text-white px-3 py-1.5 rounded-xl border border-slate-900 text-xs font-semibold transition shadow-sm"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+          </svg>
+          <span id="sessionActionLabel" class="hidden sm:inline">Unlock PDFs</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==========================================
+       RESOURCE DASHBOARD VIEW
+       ========================================== -->
+  <main id="dashboardView" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- Hero Banner with Live Database Stats -->
+    <section class="relative overflow-hidden rounded-3xl glass-panel p-6 sm:p-8">
+      <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div class="space-y-2.5 max-w-2xl">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50/90 border border-indigo-200/80 text-indigo-700 text-xs font-semibold">
+            <span class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
+            Live Telegram Bot Catalog &bull; Real-Time Study Vault
+          </div>
+          <h1 class="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight">
+            Class 10 ICSE Study Materials Dashboard
+          </h1>
+          <p class="text-sm sm:text-base text-slate-600 leading-relaxed">
+            Browse chapterwise notes, top school prelims, formula sheets, and solved books with instant search, chapter filters, bookmarks, and secure in-browser PDF reading.
+          </p>
+        </div>
+
+        <!-- Quick Access Stat Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
+          <div class="glass-subtle rounded-2xl p-3.5 text-center">
+            <div id="statTotalFiles" class="text-xl sm:text-2xl font-extrabold text-indigo-600">--</div>
+            <div class="text-[11px] text-slate-600 font-medium mt-0.5">Uploaded Files</div>
+          </div>
+          <div class="glass-subtle rounded-2xl p-3.5 text-center">
+            <div id="statTotalFolders" class="text-xl sm:text-2xl font-extrabold text-emerald-600">--</div>
+            <div class="text-[11px] text-slate-600 font-medium mt-0.5">Chapters &amp; Folders</div>
+          </div>
+          <div class="glass-subtle rounded-2xl p-3.5 text-center">
+            <div id="statBookmarkCount" class="text-xl sm:text-2xl font-extrabold text-amber-600">0</div>
+            <div class="text-[11px] text-slate-600 font-medium mt-0.5">Bookmarked</div>
+          </div>
+          <div class="glass-subtle rounded-2xl p-3.5 text-center flex flex-col justify-center items-center">
+            <button
+              onclick="fetchLiveCatalog(true)"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-indigo-600 text-white rounded-xl text-xs font-semibold transition shadow-sm"
+              title="Refresh live catalog from server"
+            >
+              <svg id="syncSpinIcon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+              </svg>
+              <span>Sync Live</span>
+            </button>
+            <div id="statTotalSubjectsLabel" class="text-[10px] text-slate-500 mt-1.5 font-medium">-- Subjects</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Recently Viewed PDFs Strip (Auto-shown when populated) -->
+    <section id="recentSection" class="hidden glass-panel rounded-2xl p-4 sm:p-5 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <div class="w-7 h-7 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-600 flex items-center justify-center">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+          </div>
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Recently Viewed PDFs</h2>
+            <p class="text-[11px] text-slate-500">Pick up right where you left off</p>
+          </div>
+        </div>
+        <button
+          onclick="clearRecentlyViewed()"
+          class="text-xs font-medium text-slate-500 hover:text-rose-600 px-2.5 py-1 rounded-lg hover:bg-rose-50 transition"
+        >
+          Clear History
+        </button>
+      </div>
+      <div id="recentShelfContainer" class="flex items-stretch gap-3 overflow-x-auto pb-1 custom-scrollbar">
+        <!-- Populated dynamically from localStorage -->
+      </div>
+    </section>
+
+    <!-- ==========================================
+         NEW RELEASES (r/ICSE) COMMUNITY STUDY FEED (NO SHRINKME GATE)
+         ========================================== -->
+    <section id="redditReleasesSection" class="glass-panel rounded-3xl p-5 sm:p-6 space-y-4" aria-labelledby="redditSectionHeading">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex items-start sm:items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-orange-50 border border-orange-200/80 text-orange-600 flex items-center justify-center shrink-0 shadow-sm">
+            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5.8 11.33c.03.22.05.45.05.68 0 2.65-3.09 4.8-6.9 4.8s-6.9-2.15-6.9-4.8c0-.23.02-.46.05-.68a1.46 1.46 0 01-.55-1.15c0-.81.66-1.46 1.46-1.46.39 0 .75.15 1.01.41 1.01-.72 2.4-1.19 3.95-1.25l.75-3.52a.32.32 0 01.38-.25l2.49.53a1.04 1.04 0 11-.13.62l-2.18-.46-.66 3.1c1.52.07 2.89.54 3.89 1.25.26-.25.62-.41 1.01-.41.81 0 1.46.66 1.46 1.46 0 .47-.22.88-.58 1.15zM9.25 13c-.58 0-1.05.47-1.05 1.05S8.67 15.1 9.25 15.1s1.05-.47 1.05-1.05S9.83 13 9.25 13zm5.5 0c-.58 0-1.05.47-1.05 1.05s.47 1.05 1.05 1.05 1.05-.47 1.05-1.05S15.33 13 14.75 13zm-5.11 3.24a.31.31 0 00-.02.44c.63.65 1.67.88 2.38.88s1.75-.23 2.38-.88a.31.31 0 10-.45-.43c-.48.5-1.35.69-1.93.69s-1.45-.19-1.93-.69a.31.31 0 00-.43-.01z"/>
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 id="redditSectionHeading" class="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
+                New Releases (r/ICSE)
+              </h2>
+              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                Open Feed &bull; No Gate
+              </span>
+              <span id="redditUpdatedBadge" class="text-[11px] text-slate-400 font-medium"></span>
+            </div>
+            <p class="text-xs text-slate-600 mt-0.5">
+              Automated study-material drops, school prelim compilations, and high-yield notes shared by the r/ICSE community.
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap shrink-0">
+          <div id="redditFilterPills" class="inline-flex items-center gap-1 p-1 rounded-xl glass-subtle text-xs font-semibold">
+            <button type="button" onclick="setRedditCategoryFilter('all')" data-rfilter="all" class="reddit-filter-pill px-2.5 py-1 rounded-lg bg-slate-900 text-white shadow-sm transition">
+              All
+            </button>
+            <button type="button" onclick="setRedditCategoryFilter('Notes & PDFs')" data-rfilter="Notes & PDFs" class="reddit-filter-pill px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition">
+              Notes
+            </button>
+            <button type="button" onclick="setRedditCategoryFilter('Prelims & PYQs')" data-rfilter="Prelims & PYQs" class="reddit-filter-pill px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition">
+              Prelims
+            </button>
+            <button type="button" onclick="setRedditCategoryFilter('Guides & Strategy')" data-rfilter="Guides & Strategy" class="reddit-filter-pill px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition">
+              Guides
+            </button>
+          </div>
+          <a
+            href="https://www.reddit.com/r/ICSE/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/85 border border-slate-200/90 text-xs font-semibold text-slate-700 hover:text-orange-600 hover:border-orange-200 transition"
+          >
+            <span>r/ICSE</span>
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+            </svg>
+          </a>
+        </div>
+      </div>
+
+      <!-- Reddit Feed Skeleton -->
+      <div id="redditLoadingState" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div class="glass-subtle rounded-2xl p-4 space-y-3">
+          <div class="skeleton-bar h-4 w-20"></div>
+          <div class="skeleton-bar h-4 w-full"></div>
+          <div class="skeleton-bar h-4 w-3/4"></div>
+          <div class="skeleton-bar h-3 w-1/2"></div>
+        </div>
+        <div class="glass-subtle rounded-2xl p-4 space-y-3">
+          <div class="skeleton-bar h-4 w-24"></div>
+          <div class="skeleton-bar h-4 w-11/12"></div>
+          <div class="skeleton-bar h-4 w-2/3"></div>
+          <div class="skeleton-bar h-3 w-1/2"></div>
+        </div>
+        <div class="glass-subtle rounded-2xl p-4 space-y-3 hidden md:block">
+          <div class="skeleton-bar h-4 w-20"></div>
+          <div class="skeleton-bar h-4 w-full"></div>
+          <div class="skeleton-bar h-4 w-3/5"></div>
+          <div class="skeleton-bar h-3 w-1/2"></div>
+        </div>
+        <div class="glass-subtle rounded-2xl p-4 space-y-3 hidden lg:block">
+          <div class="skeleton-bar h-4 w-24"></div>
+          <div class="skeleton-bar h-4 w-5/6"></div>
+          <div class="skeleton-bar h-4 w-2/3"></div>
+          <div class="skeleton-bar h-3 w-1/2"></div>
+        </div>
+      </div>
+
+      <!-- Reddit Releases Grid -->
+      <div id="redditReleasesGrid" class="hidden grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <!-- Populated from public/data/reddit-releases.json -->
+      </div>
+    </section>
+
+    <!-- ==========================================
+         THUMBNAIL-FIRST YOUTUBE ICSE VIDEO LECTURE SEARCH
+         ========================================== -->
+    <section id="youtubeSearchSection" class="glass-panel rounded-3xl p-5 sm:p-6 space-y-4" aria-labelledby="youtubeSectionHeading">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex items-start sm:items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200/80 text-rose-600 flex items-center justify-center shrink-0 shadow-sm">
+            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M23.5 6.19a3.02 3.02 0 00-2.12-2.14C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.38.55A3.02 3.02 0 00.5 6.19 31.6 31.6 0 000 12a31.6 31.6 0 00.5 5.81 3.02 3.02 0 002.12 2.14c1.88.55 9.38.55 9.38.55s7.5 0 9.38-.55a3.02 3.02 0 002.12-2.14A31.6 31.6 0 0024 12a31.6 31.6 0 00-.5-5.81zM9.55 15.57V8.43L15.82 12l-6.27 3.57z"/>
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 id="youtubeSectionHeading" class="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
+                ICSE Video Lectures &amp; One-Shots
+              </h2>
+              <span id="youtubeSourceBadge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/80">
+                Curated ICSE
+              </span>
+            </div>
+            <p class="text-xs text-slate-600 mt-0.5">
+              Search chapter marathons, ray diagrams, topography guides, and Java walk-throughs with instant thumbnail previews.
+            </p>
+          </div>
+        </div>
+
+        <!-- Video Search Input -->
+        <div class="relative w-full lg:w-96 shrink-0">
+          <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+            <svg class="w-4 h-4 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+          </div>
+          <input
+            type="text"
+            id="youtubeSearchInput"
+            oninput="handleYoutubeSearchInput(this.value)"
+            placeholder="Search ICSE videos (e.g., calorimetry, topography, java)..."
+            class="w-full pl-10 pr-9 py-2.5 bg-white/85 border border-slate-200/90 rounded-xl text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/25 focus:border-rose-400 transition shadow-sm"
+            autocomplete="off"
+          >
+          <button
+            id="clearYoutubeSearchBtn"
+            type="button"
+            onclick="clearYoutubeSearch()"
+            class="hidden absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700"
+            title="Clear video search"
+            aria-label="Clear video search"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Video Topic Chips -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar text-xs font-medium">
+        <button type="button" onclick="selectYoutubeTopic('')" data-yttopic="" class="yt-topic-chip px-3 py-1 rounded-xl bg-slate-900 text-white font-semibold whitespace-nowrap transition">
+          Featured
+        </button>
+        <button type="button" onclick="selectYoutubeTopic('Physics')" data-yttopic="Physics" class="yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition">
+          Physics
+        </button>
+        <button type="button" onclick="selectYoutubeTopic('Chemistry')" data-yttopic="Chemistry" class="yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition">
+          Chemistry
+        </button>
+        <button type="button" onclick="selectYoutubeTopic('Biology')" data-yttopic="Biology" class="yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition">
+          Biology
+        </button>
+        <button type="button" onclick="selectYoutubeTopic('Mathematics')" data-yttopic="Mathematics" class="yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition">
+          Mathematics
+        </button>
+        <button type="button" onclick="selectYoutubeTopic('Topography')" data-yttopic="Topography" class="yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition">
+          Geography &amp; Topo
+        </button>
+        <button type="button" onclick="selectYoutubeTopic('Java')" data-yttopic="Java" class="yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition">
+          Computer (Java)
+        </button>
+        <button type="button" onclick="selectYoutubeTopic('History')" data-yttopic="History" class="yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition">
+          History &amp; Civics
+        </button>
+        <button type="button" onclick="selectYoutubeTopic('Julius Caesar')" data-yttopic="Julius Caesar" class="yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition">
+          Julius Caesar
+        </button>
+      </div>
+
+      <!-- YouTube Thumbnail Skeleton Grid -->
+      <div id="youtubeLoadingState" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div class="glass-subtle rounded-2xl overflow-hidden">
+          <div class="aspect-video skeleton-bar rounded-none"></div>
+          <div class="p-4 space-y-2.5">
+            <div class="skeleton-bar h-4 w-5/6"></div>
+            <div class="skeleton-bar h-3.5 w-1/2"></div>
+          </div>
+        </div>
+        <div class="glass-subtle rounded-2xl overflow-hidden">
+          <div class="aspect-video skeleton-bar rounded-none"></div>
+          <div class="p-4 space-y-2.5">
+            <div class="skeleton-bar h-4 w-4/5"></div>
+            <div class="skeleton-bar h-3.5 w-2/5"></div>
+          </div>
+        </div>
+        <div class="glass-subtle rounded-2xl overflow-hidden hidden lg:block">
+          <div class="aspect-video skeleton-bar rounded-none"></div>
+          <div class="p-4 space-y-2.5">
+            <div class="skeleton-bar h-4 w-11/12"></div>
+            <div class="skeleton-bar h-3.5 w-1/2"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- YouTube Video Results Grid -->
+      <div id="youtubeResultsGrid" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- Rendered with thumbnail, title, channel, and clean watch link -->
+      </div>
+    </section>
+
+    <!-- Smart Search Bar, Collection Tabs, Subject Chips & Chapter Filter -->
+    <section class="space-y-4 glass-panel rounded-2xl p-4 sm:p-6">
+      <!-- Top Row: Search Input + Chapter Filter Dropdown -->
+      <div class="flex flex-col md:flex-row gap-3">
+        <!-- Instant Search Box -->
+        <div class="relative flex-1">
+          <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
+            <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+          </div>
+          <input
+            type="text"
+            id="searchInput"
+            oninput="handleSearchInput(this.value)"
+            placeholder="Search PDFs, chapters, books, or keywords (e.g., calorimetry, oswaal, prelims)..."
+            class="w-full pl-12 pr-20 py-3 bg-white/85 border border-slate-200/90 rounded-xl text-sm sm:text-base text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition shadow-sm"
+            autocomplete="off"
+          >
+          <div class="absolute inset-y-0 right-0 pr-3 flex items-center gap-1.5">
+            <kbd id="searchKeyHint" class="hidden sm:inline-block px-1.5 py-0.5 bg-slate-100 border border-slate-200 rounded text-[10px] text-slate-500 font-mono">/</kbd>
+            <button
+              id="clearSearchBtn"
+              onclick="clearSearch()"
+              class="hidden p-1 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100 transition"
+              title="Clear search (Esc)"
+              aria-label="Clear search"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Chapter / Folder Filter Select -->
+        <div class="relative md:w-72 shrink-0">
+          <label for="chapterFilterSelect" class="sr-only">Filter by Chapter or Folder</label>
+          <select
+            id="chapterFilterSelect"
+            onchange="setChapterFilter(this.value)"
+            class="w-full h-full py-3 pl-3.5 pr-9 bg-white/85 border border-slate-200/90 rounded-xl text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition shadow-sm appearance-none cursor-pointer"
+          >
+            <option value="all">All Chapters &amp; Folders</option>
+          </select>
+          <div class="pointer-events-none absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collection Filter Pills (All / Bookmarks / Recent) -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="inline-flex items-center gap-1 p-1 rounded-xl glass-subtle text-xs font-semibold">
+          <button
+            onclick="setCollectionMode('all')"
+            data-collection="all"
+            class="collection-tab px-3 py-1.5 rounded-lg bg-slate-900 text-white shadow-sm transition"
+          >
+            All Vault
+          </button>
+          <button
+            onclick="setCollectionMode('bookmarks')"
+            data-collection="bookmarks"
+            class="collection-tab px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition inline-flex items-center gap-1.5"
+          >
+            <svg class="w-3.5 h-3.5 text-amber-500" fill="currentColor" viewBox="0 0 20 20">
+              <path d="M5 4a2 2 0 012-2h6a2 2 0 012 2v14l-5-2.5L5 18V4z"/>
+            </svg>
+            Bookmarks (<span id="tabBookmarkCount">0</span>)
+          </button>
+          <button
+            onclick="setCollectionMode('recent')"
+            data-collection="recent"
+            class="collection-tab px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition inline-flex items-center gap-1.5"
+          >
+            <svg class="w-3.5 h-3.5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            Recent (<span id="tabRecentCount">0</span>)
+          </button>
+        </div>
+
+        <button
+          id="resetFiltersBtn"
+          onclick="resetAllFilters()"
+          class="hidden text-xs font-semibold text-indigo-600 hover:text-indigo-800 px-2.5 py-1 rounded-lg hover:bg-indigo-50 transition"
+        >
+          Reset Filters
+        </button>
+      </div>
+
+      <!-- Quick Subject Filter Chips -->
+      <div id="subjectChipsContainer" class="flex items-center gap-2 overflow-x-auto pb-1 custom-scrollbar text-xs font-medium">
+        <button onclick="setSubjectFilter('all')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white font-semibold whitespace-nowrap transition shadow-sm" data-filter="all">
+          All Materials (<span id="chipCountAll">0</span>)
+        </button>
+        <button onclick="setSubjectFilter('Physics')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition" data-filter="Physics">
+          ⚡ Physics (<span id="chipCountPhysics">0</span>)
+        </button>
+        <button onclick="setSubjectFilter('Chemistry')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition" data-filter="Chemistry">
+          🧪 Chemistry (<span id="chipCountChemistry">0</span>)
+        </button>
+        <button onclick="setSubjectFilter('Biology')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition" data-filter="Biology">
+          🧬 Biology (<span id="chipCountBiology">0</span>)
+        </button>
+        <button onclick="setSubjectFilter('Mathematics')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition" data-filter="Mathematics">
+          📐 Mathematics (<span id="chipCountMathematics">0</span>)
+        </button>
+        <button onclick="setSubjectFilter('Computer Applications')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition" data-filter="Computer Applications">
+          💻 Computer (<span id="chipCountComputer">0</span>)
+        </button>
+        <button onclick="setSubjectFilter('Geography')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition" data-filter="Geography">
+          🌍 Geography (<span id="chipCountGeography">0</span>)
+        </button>
+        <button onclick="setSubjectFilter('History & Civics')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition" data-filter="History & Civics">
+          🏛️ History &amp; Civics (<span id="chipCountHistory">0</span>)
+        </button>
+        <button onclick="setSubjectFilter('English')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition" data-filter="English">
+          📚 English (<span id="chipCountEnglish">0</span>)
+        </button>
+        <button onclick="setSubjectFilter('Robotics & AI')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition" data-filter="Robotics & AI">
+          🤖 Robotics &amp; AI (<span id="chipCountRobotics">0</span>)
+        </button>
+        <button onclick="setSubjectFilter('Top Schools Prelims')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition" data-filter="Top Schools Prelims">
+          🏆 Top Schools Prelims (<span id="chipCountPrelims">0</span>)
+        </button>
+        <button onclick="setSubjectFilter('All Books')" class="subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition" data-filter="All Books">
+          📖 All Books (<span id="chipCountBooks">0</span>)
+        </button>
+      </div>
+
+      <!-- Search Results Banner & View Toggle -->
+      <div id="searchResultsBanner" class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-slate-200/80 text-xs text-slate-600">
+        <div id="resultsCountText" class="font-medium">
+          Loading live study vault...
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="text-slate-500 hidden sm:inline">
+            <kbd class="px-1.5 py-0.5 bg-white border border-slate-200 rounded text-[10px] text-slate-600 font-mono">/</kbd> Search &bull;
+            <kbd class="px-1.5 py-0.5 bg-white border border-slate-200 rounded text-[10px] text-slate-600 font-mono">Esc</kbd> Close
+          </span>
+          <button
+            id="viewToggleBtn"
+            onclick="toggleViewMode()"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/80 border border-slate-200/90 text-slate-700 hover:text-slate-900 font-semibold transition"
+          >
+            <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+            </svg>
+            <span id="viewModeLabel">Grid View</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Skeleton Loading State -->
+    <div id="catalogLoadingState" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" aria-live="polite" aria-busy="true">
+      <div class="glass-panel rounded-2xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <div class="skeleton-bar h-5 w-24"></div>
+          <div class="skeleton-bar h-5 w-10"></div>
+        </div>
+        <div class="space-y-2">
+          <div class="skeleton-bar h-4 w-5/6"></div>
+          <div class="skeleton-bar h-4 w-3/5"></div>
+        </div>
+        <div class="skeleton-bar h-3.5 w-2/3"></div>
+        <div class="pt-3 border-t border-slate-200/70 flex items-center justify-between">
+          <div class="skeleton-bar h-4 w-24"></div>
+          <div class="skeleton-bar h-8 w-24 rounded-lg"></div>
+        </div>
+      </div>
+      <div class="glass-panel rounded-2xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <div class="skeleton-bar h-5 w-28"></div>
+          <div class="skeleton-bar h-5 w-10"></div>
+        </div>
+        <div class="space-y-2">
+          <div class="skeleton-bar h-4 w-4/5"></div>
+          <div class="skeleton-bar h-4 w-1/2"></div>
+        </div>
+        <div class="skeleton-bar h-3.5 w-3/4"></div>
+        <div class="pt-3 border-t border-slate-200/70 flex items-center justify-between">
+          <div class="skeleton-bar h-4 w-24"></div>
+          <div class="skeleton-bar h-8 w-24 rounded-lg"></div>
+        </div>
+      </div>
+      <div class="glass-panel rounded-2xl p-5 space-y-4 hidden md:block">
+        <div class="flex items-center justify-between">
+          <div class="skeleton-bar h-5 w-20"></div>
+          <div class="skeleton-bar h-5 w-10"></div>
+        </div>
+        <div class="space-y-2">
+          <div class="skeleton-bar h-4 w-11/12"></div>
+          <div class="skeleton-bar h-4 w-2/3"></div>
+        </div>
+        <div class="skeleton-bar h-3.5 w-1/2"></div>
+        <div class="pt-3 border-t border-slate-200/70 flex items-center justify-between">
+          <div class="skeleton-bar h-4 w-24"></div>
+          <div class="skeleton-bar h-8 w-24 rounded-lg"></div>
+        </div>
+      </div>
+      <div class="glass-panel rounded-2xl p-5 space-y-4 hidden lg:block">
+        <div class="flex items-center justify-between">
+          <div class="skeleton-bar h-5 w-24"></div>
+          <div class="skeleton-bar h-5 w-10"></div>
+        </div>
+        <div class="space-y-2">
+          <div class="skeleton-bar h-4 w-5/6"></div>
+          <div class="skeleton-bar h-4 w-2/5"></div>
+        </div>
+        <div class="skeleton-bar h-3.5 w-3/5"></div>
+        <div class="pt-3 border-t border-slate-200/70 flex items-center justify-between">
+          <div class="skeleton-bar h-4 w-24"></div>
+          <div class="skeleton-bar h-8 w-24 rounded-lg"></div>
+        </div>
+      </div>
+      <div class="glass-panel rounded-2xl p-5 space-y-4 hidden lg:block">
+        <div class="flex items-center justify-between">
+          <div class="skeleton-bar h-5 w-28"></div>
+          <div class="skeleton-bar h-5 w-10"></div>
+        </div>
+        <div class="space-y-2">
+          <div class="skeleton-bar h-4 w-3/4"></div>
+          <div class="skeleton-bar h-4 w-3/5"></div>
+        </div>
+        <div class="skeleton-bar h-3.5 w-2/3"></div>
+        <div class="pt-3 border-t border-slate-200/70 flex items-center justify-between">
+          <div class="skeleton-bar h-4 w-24"></div>
+          <div class="skeleton-bar h-8 w-24 rounded-lg"></div>
+        </div>
+      </div>
+      <div class="glass-panel rounded-2xl p-5 space-y-4 hidden lg:block">
+        <div class="flex items-center justify-between">
+          <div class="skeleton-bar h-5 w-24"></div>
+          <div class="skeleton-bar h-5 w-10"></div>
+        </div>
+        <div class="space-y-2">
+          <div class="skeleton-bar h-4 w-5/6"></div>
+          <div class="skeleton-bar h-4 w-1/2"></div>
+        </div>
+        <div class="skeleton-bar h-3.5 w-3/4"></div>
+        <div class="pt-3 border-t border-slate-200/70 flex items-center justify-between">
+          <div class="skeleton-bar h-4 w-24"></div>
+          <div class="skeleton-bar h-8 w-24 rounded-lg"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live File Catalog Container (Grid / List) -->
+    <div id="catalogDisplayContainer" class="space-y-3">
+      <!-- Dynamically rendered live files -->
+    </div>
+
+    <!-- Pagination Controls -->
+    <div id="paginationContainer" class="hidden flex flex-col sm:flex-row items-center justify-between gap-4 py-3.5 px-4 glass-panel rounded-2xl">
+      <div id="paginationInfo" class="text-xs text-slate-600 font-medium">
+        Showing 1 to 40
+      </div>
+      <div class="flex items-center gap-2">
+        <button
+          id="prevPageBtn"
+          onclick="changeCatalogPage(-1)"
+          class="px-3.5 py-1.5 rounded-xl bg-white/90 hover:bg-slate-900 hover:text-white border border-slate-200/90 disabled:opacity-40 disabled:pointer-events-none text-xs font-semibold text-slate-700 transition"
+        >
+          &larr; Previous
+        </button>
+        <span id="pageIndicator" class="text-xs font-mono text-slate-700 font-semibold px-2">Page 1 / 1</span>
+        <button
+          id="nextPageBtn"
+          onclick="changeCatalogPage(1)"
+          class="px-3.5 py-1.5 rounded-xl bg-white/90 hover:bg-slate-900 hover:text-white border border-slate-200/90 disabled:opacity-40 disabled:pointer-events-none text-xs font-semibold text-slate-700 transition"
+        >
+          Next &rarr;
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==========================================
+       VERIFICATION & TUTORIAL MODAL (YouTube Embed + Step Indicators)
+       ========================================== -->
+  <div
+    id="tutorialModal"
+    onclick="if (event.target === this) closeTutorialModal()"
+    class="fixed inset-0 z-50 hidden flex items-center justify-center glass-modal-backdrop p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="tutorialModalHeading"
+  >
+    <div class="glass-modal w-full max-w-2xl rounded-3xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between gap-3">
+        <div>
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Quick Walkthrough</span>
+          <h2 id="tutorialModalHeading" class="text-lg font-bold text-slate-900">How Verification &amp; 24-Hour Access Works</h2>
+        </div>
+        <button
+          onclick="closeTutorialModal()"
+          class="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 transition"
+          title="Close (Esc)"
+          aria-label="Close tutorial modal"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-5 max-h-[82vh] overflow-y-auto custom-scrollbar">
+        <!-- Clear 3-Step Indicators -->
+        <ol class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <li class="glass-subtle rounded-2xl p-3.5 flex items-start gap-3">
+            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">1</span>
+            <div>
+              <div class="text-xs font-bold text-slate-900">Open Verification</div>
+              <p class="text-[11px] text-slate-600 mt-0.5">Visit the Verification Portal when your 24h session ends.</p>
+            </div>
+          </li>
+          <li class="glass-subtle rounded-2xl p-3.5 flex items-start gap-3">
+            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">2</span>
+            <div>
+              <div class="text-xs font-bold text-slate-900">Complete Short Task</div>
+              <p class="text-[11px] text-slate-600 mt-0.5">Follow the verification redirect shown in the video below.</p>
+            </div>
+          </li>
+          <li class="glass-subtle rounded-2xl p-3.5 flex items-start gap-3">
+            <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center shrink-0">3</span>
+            <div>
+              <div class="text-xs font-bold text-slate-900">Unlock 24h Vault</div>
+              <p class="text-[11px] text-slate-600 mt-0.5">Automatic return grants full access to all ICSE PDFs.</p>
+            </div>
+          </li>
+        </ol>
+
+        <!-- Responsive 16:9 YouTube Embed Slot -->
+        <div class="relative w-full aspect-video rounded-2xl overflow-hidden border border-slate-200/90 bg-slate-100 shadow-md">
+          <iframe
+            id="tutorialVideoFrame"
+            src="about:blank"
+            title="How to Verify Access to ICSE PoDha Resources"
+            class="absolute inset-0 w-full h-full border-0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowfullscreen
+          ></iframe>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
+          <p class="text-xs text-slate-500">
+            Tip: Press <kbd class="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-[10px]">Esc</kbd> anytime to close this window.
+          </p>
+          <button
+            onclick="closeTutorialModal()"
+            class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold transition"
+          >
+            Got it, Back to Vault
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       SECURE CANVAS-BASED PDF VIEWER MODAL
+       ========================================== -->
+  <div
+    id="secureViewerModal"
+    onclick="if (event.target === this) closeSecureViewer()"
+    class="fixed inset-0 z-50 flex items-center justify-center glass-modal-backdrop p-2 sm:p-4 md:p-6 transition-all hidden select-none"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="viewerModalTitle"
+  >
+    <div
+      id="secureViewerContainer"
+      class="relative w-full max-w-6xl h-[94vh] glass-modal rounded-3xl flex flex-col overflow-hidden"
+    >
+      <!-- Modal Header Bar -->
+      <div class="px-4 py-3 bg-white/85 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <!-- Document Information -->
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200/80 text-indigo-600 flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <h3 id="viewerModalTitle" class="text-sm sm:text-base font-bold text-slate-900 truncate max-w-xs sm:max-w-md lg:max-w-xl">
+              Document Preview
+            </h3>
+            <div class="flex items-center gap-2 text-[11px] text-slate-500">
+              <span class="inline-flex items-center gap-1 text-indigo-600 font-semibold">
+                <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse"></span>
+                Secure Stream
+              </span>
+              <span>&bull;</span>
+              <span id="viewerFileIdBadge" class="text-slate-500 font-mono text-[10px] truncate max-w-[140px] sm:max-w-[220px]">
+                File ID
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center: Interactive Page Navigation & Zoom Toolbar -->
+        <div id="viewerToolbar" class="flex items-center gap-1 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80 text-xs">
+          <button
+            id="viewerPrevPageBtn"
+            onclick="changeViewerPage(-1)"
+            class="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-white transition disabled:opacity-30 disabled:pointer-events-none"
+            title="Previous Page (Left Arrow)"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+          </button>
+
+          <div class="flex items-center gap-1 px-1.5 text-slate-700 font-mono text-xs">
+            <span>Page</span>
+            <input
+              id="currentPageInput"
+              type="number"
+              value="1"
+              min="1"
+              max="1"
+              onchange="onPageInputChange(this.value)"
+              class="w-11 text-center bg-white border border-slate-200 rounded-md text-xs text-slate-900 py-0.5 focus:outline-none focus:border-indigo-500"
+            >
+            <span>/</span>
+            <span id="totalPagesSpan" class="text-slate-500 font-bold">1</span>
+          </div>
+
+          <button
+            id="viewerNextPageBtn"
+            onclick="changeViewerPage(1)"
+            class="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-white transition disabled:opacity-30 disabled:pointer-events-none"
+            title="Next Page (Right Arrow)"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+          </button>
+
+          <div class="w-px h-4 bg-slate-300 mx-1"></div>
+
+          <button
+            onclick="adjustZoom(-0.2)"
+            class="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-white transition"
+            title="Zoom Out"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"/></svg>
+          </button>
+
+          <span id="zoomLevelDisplay" class="text-[11px] font-mono text-slate-600 px-1 min-w-[42px] text-center font-semibold">125%</span>
+
+          <button
+            onclick="adjustZoom(0.2)"
+            class="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-white transition"
+            title="Zoom In"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+          </button>
+
+          <button
+            onclick="fitWidthZoom()"
+            class="px-2 py-1 text-slate-700 hover:text-slate-900 rounded-lg hover:bg-white transition text-[11px] font-semibold hidden md:inline"
+            title="Fit to Width"
+          >
+            Fit
+          </button>
+        </div>
+
+        <!-- Right: Bookmark, Security Badge & Close -->
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            id="viewerBookmarkBtn"
+            onclick="toggleCurrentViewerBookmark()"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200/90 text-slate-600 hover:text-amber-600 hover:border-amber-300 text-xs font-semibold transition"
+            title="Bookmark this PDF"
+          >
+            <svg id="viewerBookmarkIcon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
+            </svg>
+            <span id="viewerBookmarkLabel" class="hidden sm:inline">Save</span>
+          </button>
+
+          <button
+            onclick="closeSecureViewer()"
+            title="Close Viewer (Esc)"
+            class="p-2 text-slate-500 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+            aria-label="Close Viewer"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Viewer Body Viewport -->
+      <div
+        id="viewerBodyViewport"
+        class="relative flex-1 w-full bg-slate-100/90 overflow-auto custom-scrollbar flex flex-col items-center justify-start p-4 watermark-overlay secure-shield"
+      >
+        <!-- Loading Spinner & Status Overlay -->
+        <div id="viewerLoadingOverlay" class="absolute inset-0 flex flex-col items-center justify-center bg-white/90 backdrop-blur-md z-30 transition-opacity duration-300">
+          <svg class="w-10 h-10 animate-spin text-indigo-600 mb-3" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+          </svg>
+          <span id="viewerStatusMessage" class="text-sm text-slate-900 font-semibold">Resolving document stream...</span>
+          <span id="viewerSubStatus" class="text-xs text-slate-500 mt-1 max-w-md text-center">Fetching secure PDF stream via backend proxy</span>
+        </div>
+
+        <!-- Canvas Container (Primary Secure PDF Viewport) -->
+        <div id="canvasWrapper" class="relative my-auto shadow-xl rounded-xl overflow-hidden border border-slate-200 bg-white">
+          <canvas id="pdfCanvas" class="block secure-shield"></canvas>
+
+          <!-- Translucent Floating Security Watermark Layer over Canvas -->
+          <div class="absolute inset-0 pointer-events-none flex flex-col justify-between p-6 select-none opacity-15">
+            <div class="text-[10px] font-mono text-slate-900 tracking-wider">ICSE PoDha Vault &bull; Live Stream</div>
+            <div class="text-sm font-black text-slate-900 -rotate-12 text-center tracking-widest uppercase">STREAM PROTECTED &bull; STUDY USE ONLY</div>
+            <div class="text-[10px] font-mono text-slate-900 text-right">ICSE PODHA PORTAL</div>
+          </div>
+        </div>
+
+        <!-- Resilient Fallback Container -->
+        <div id="viewerFallbackContainer" class="hidden my-auto max-w-lg w-full glass-panel rounded-2xl p-6 sm:p-8 text-center space-y-5 z-20">
+          <div class="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center mx-auto text-2xl">
+            📄
+          </div>
+          <div class="space-y-1.5">
+            <h3 id="fallbackDocTitle" class="text-base sm:text-lg font-bold text-slate-900 truncate max-w-md mx-auto">
+              Document Stream
+            </h3>
+            <p id="fallbackDocFolder" class="text-xs text-slate-500 truncate max-w-md mx-auto">
+              📁 Curated Material
+            </p>
+          </div>
+
+          <div class="bg-white/90 border border-slate-200/90 rounded-xl p-3.5 text-left text-xs space-y-2 font-mono">
+            <div class="flex items-center justify-between text-[11px] text-slate-500 border-b border-slate-200 pb-2">
+              <span>Status</span>
+              <span id="fallbackStatusBadge" class="text-amber-700 font-semibold">Live Proxy Stream Notice</span>
+            </div>
+            <div class="text-[11px] text-slate-700 break-words leading-relaxed font-sans" id="fallbackErrorDetail">
+              Unable to stream directly right now. Please retry or open via the configured Telegram channel.
+            </div>
+            <div class="pt-1 flex items-center justify-between text-[10px] text-slate-500">
+              <span class="truncate max-w-[200px]" id="fallbackFileIdDisplay">ID: --</span>
+              <button onclick="copyCurrentFileId()" class="text-indigo-600 hover:text-indigo-800 transition font-sans font-semibold">Copy ID</button>
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
+            <a
+              id="fallbackTelegramLink"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="hidden flex-1 py-2.5 px-4 bg-sky-600 hover:bg-sky-700 text-white font-semibold rounded-xl text-xs transition shadow-sm flex items-center justify-center gap-2"
+            >
+              <span>Open in Telegram Channel</span>
+            </a>
+            <button
+              onclick="loadSampleDemoPdf()"
+              class="flex-1 py-2.5 px-4 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 rounded-xl text-xs font-semibold transition"
+            >
+              Test Canvas Engine
+            </button>
+          </div>
+          <div>
+            <button
+              onclick="closeSecureViewer()"
+              class="text-xs text-slate-500 hover:text-slate-900 font-medium transition"
+            >
+              Dismiss and return to catalog
+            </button>
+          </div>
+        </div>
+
+        <!-- Large File Native Mode Container (Files > 20 MB) -->
+        <div id="viewerLargeFileContainer" class="hidden my-auto max-w-lg w-full glass-panel rounded-2xl p-6 sm:p-8 text-center space-y-5 z-20">
+          <div class="w-16 h-16 rounded-2xl bg-sky-50 text-sky-600 border border-sky-200 flex items-center justify-center mx-auto">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10"/>
+            </svg>
+          </div>
+
+          <div class="space-y-1.5">
+            <h3 id="largeFileDocTitle" class="text-base sm:text-lg font-bold text-slate-900 truncate max-w-md mx-auto">
+              Large Document
+            </h3>
+            <p id="largeFileDocFolder" class="text-xs text-slate-500 truncate max-w-md mx-auto">
+              📁 Study Materials
+            </p>
+          </div>
+
+          <div class="bg-sky-50/90 border border-sky-200/80 rounded-xl p-4 text-left space-y-1.5">
+            <div class="text-xs font-bold text-sky-900">Large File — Direct Access Mode</div>
+            <p id="largeFileBannerDesc" class="text-xs text-slate-700 leading-relaxed">
+              This file is <strong id="largeFileSizeDisplay" class="text-slate-900 font-semibold">larger than 20 MB</strong>,
+              which exceeds Telegram Bot API's streaming limit. Open it directly via Telegram or the Archive mirror with no size restrictions.
+            </p>
+          </div>
+
+          <div class="bg-white/90 border border-slate-200/90 rounded-xl p-3 flex items-center justify-between text-xs font-mono">
+            <span class="text-slate-600 truncate max-w-[240px]" id="largeFileIdDisplay">ID: --</span>
+            <button onclick="copyCurrentFileId()" class="text-indigo-600 hover:text-indigo-800 transition font-sans font-semibold text-xs shrink-0 ml-2">Copy ID</button>
+          </div>
+
+          <a
+            id="largeFileTelegramLink"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="w-full py-3 px-5 bg-slate-900 hover:bg-indigo-600 text-white font-semibold rounded-xl text-sm transition shadow-md flex items-center justify-center gap-2"
+          >
+            <span id="largeFileBtnText">Open / Download Document (No Size Limit)</span>
+          </a>
+
+          <div>
+            <button
+              onclick="closeSecureViewer()"
+              class="text-xs text-slate-500 hover:text-slate-900 font-medium transition"
+            >
+              Dismiss and return to catalog
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="portalToast" class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200">
+    <div class="glass-modal rounded-2xl px-4 py-2.5 text-xs font-semibold text-slate-900 flex items-center gap-2">
+      <span id="portalToastDot" class="w-2 h-2 rounded-full bg-indigo-600"></span>
+      <span id="portalToastMsg">Saved</span>
+    </div>
+  </div>
+
+  <!-- Global Footer -->
+  <footer class="border-t border-slate-200/80 bg-white/55 backdrop-blur-md py-6 mt-12">
+    <div class="max-w-7xl mx-auto px-4 text-center text-xs text-slate-500 space-y-1.5">
+      <div class="font-medium text-slate-700">ICSE PoDha Study Repository &bull; Live Study Vault</div>
+      <div class="text-[11px] text-slate-500">All study papers, past boards, and notes belong to their respective creators &amp; ICSE institutions.</div>
+    </div>
+  </footer>
+
+  <!-- ==========================================
+       CORE PORTAL SCRIPT (ZERO SECRETS)
+       ========================================== -->
+  <script>
+    // ========================================================
+    // 1. PUBLIC CONFIGURATION (NO TOKENS OR HARDCODED HOSTS)
+    // ========================================================
+    const TUTORIAL_YOUTUBE_VIDEO_ID = 'S1kHYEkfALU';
+    const CONFIGURED_API_ORIGIN = (
+      (document.querySelector('meta[name="podha-api-origin"]') || {}).content || ''
+    ).trim().replace(/\/+$/, '');
+    const API_BASE = CONFIGURED_API_ORIGIN || (
+      (window.location.origin && window.location.protocol.startsWith('http'))
+        ? window.location.origin
+        : ''
+    );
+    const FETCH_CREDENTIALS = CONFIGURED_API_ORIGIN && CONFIGURED_API_ORIGIN !== window.location.origin
+      ? 'include'
+      : 'same-origin';
+
+    const STORAGE_KEYS = {
+      THEME: 'podha_theme_mode',
+      BOOKMARKS: 'podha_bookmarked_pdfs',
+      RECENT: 'podha_recent_pdfs',
+      EXPIRY: 'podha_resources_expiry'
+    };
+
+    let PUBLIC_CONFIG = {
+      telegramChannelLink: null
+    };
+
+    async function loadPublicConfig() {
+      if (!API_BASE) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/config`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.telegramChannelLink) {
+            PUBLIC_CONFIG.telegramChannelLink = data.telegramChannelLink;
+          }
+        }
+      } catch (err) {
+        console.info('Public config endpoint unavailable in static mode.');
+      }
+    }
+
+    // ========================================================
+    // 2. LIGHT / GLASS THEME TOGGLE
+    // ========================================================
+    function applySurfaceTheme(mode) {
+      const normalized = mode === 'light' ? 'light' : 'glass';
+      document.body.classList.toggle('theme-glass', normalized === 'glass');
+      document.body.classList.toggle('theme-light', normalized === 'light');
+
+      const label = document.getElementById('themeToggleLabel');
+      const iconGlass = document.getElementById('themeIconGlass');
+      const iconLight = document.getElementById('themeIconLight');
+      const btn = document.getElementById('themeToggleBtn');
+
+      if (label) label.innerText = normalized === 'glass' ? 'Glass' : 'Light';
+      if (iconGlass) iconGlass.classList.toggle('hidden', normalized !== 'glass');
+      if (iconLight) iconLight.classList.toggle('hidden', normalized !== 'light');
+      if (btn) btn.setAttribute('aria-pressed', String(normalized === 'glass'));
+
+      try {
+        localStorage.setItem(STORAGE_KEYS.THEME, normalized);
+      } catch (_) {}
+    }
+
+    function toggleSurfaceTheme() {
+      const isGlass = document.body.classList.contains('theme-glass');
+      applySurfaceTheme(isGlass ? 'light' : 'glass');
+      showToast(isGlass ? 'Switched to Clean Light mode' : 'Switched to Frosted Glass mode');
+    }
+
+    // ========================================================
+    // 3. TOAST HELPER
+    // ========================================================
+    let toastTimer = null;
+    function showToast(message, tone = 'indigo') {
+      const toast = document.getElementById('portalToast');
+      const msg = document.getElementById('portalToastMsg');
+      const dot = document.getElementById('portalToastDot');
+      if (!toast || !msg) return;
+
+      msg.innerText = message;
+      if (dot) {
+        dot.className = 'w-2 h-2 rounded-full ' + (tone === 'amber' ? 'bg-amber-500' : tone === 'emerald' ? 'bg-emerald-500' : 'bg-indigo-600');
+      }
+      toast.classList.remove('opacity-0', 'translate-y-2');
+      toast.classList.add('opacity-100', 'translate-y-0');
+
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 2200);
+    }
+
+    // ========================================================
+    // 4. SESSION VERIFICATION STATE (GATES PDF STREAMING ONLY; FEED & SEARCH ARE OPEN)
+    // ========================================================
+    let SERVER_SESSION_EXPIRY = null;
+    let IS_SESSION_VERIFIED = false;
+
+    function updateSessionBadgeUI() {
+      const badge = document.getElementById('sessionBadge');
+      const dot = document.getElementById('sessionBadgeDot');
+      const badgeText = document.getElementById('sessionTimerText');
+      const actionBtn = document.getElementById('sessionActionBtn');
+      const actionLabel = document.getElementById('sessionActionLabel');
+
+      if (IS_SESSION_VERIFIED && SERVER_SESSION_EXPIRY && SERVER_SESSION_EXPIRY > Date.now()) {
+        const remainingMs = SERVER_SESSION_EXPIRY - Date.now();
+        const totalMinutes = Math.floor(remainingMs / (1000 * 60));
+        const hours = Math.floor(totalMinutes / 60);
+        const minutes = totalMinutes % 60;
+
+        if (badge) {
+          badge.className = 'hidden sm:flex items-center gap-2 px-3 py-1.5 bg-emerald-50/90 border border-emerald-200/80 rounded-xl text-emerald-700 text-xs font-semibold';
+        }
+        if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+        if (badgeText) badgeText.innerText = `${hours}h ${minutes}m left`;
+        if (actionBtn) {
+          actionBtn.className = 'inline-flex items-center gap-1.5 bg-white/80 hover:bg-rose-50 text-slate-700 hover:text-rose-700 px-3 py-1.5 rounded-xl border border-slate-200/90 hover:border-rose-200 text-xs font-semibold transition';
+          actionBtn.title = 'End session and lock PDF streaming';
+        }
+        if (actionLabel) actionLabel.innerText = 'Lock';
+      } else {
+        IS_SESSION_VERIFIED = false;
+        if (badge) {
+          badge.className = 'hidden sm:flex items-center gap-2 px-3 py-1.5 bg-amber-50/90 border border-amber-200/80 rounded-xl text-amber-700 text-xs font-semibold';
+        }
+        if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+        if (badgeText) badgeText.innerText = 'PDF Vault Locked';
+        if (actionBtn) {
+          actionBtn.className = 'inline-flex items-center gap-1.5 bg-slate-900 hover:bg-indigo-600 text-white px-3 py-1.5 rounded-xl border border-slate-900 text-xs font-semibold transition shadow-sm';
+          actionBtn.title = 'Verify 24-hour access for PDF streaming';
+        }
+        if (actionLabel) actionLabel.innerText = 'Unlock PDFs';
+      }
+    }
+
+    function bounceToVerification() {
+      IS_SESSION_VERIFIED = false;
+      SERVER_SESSION_EXPIRY = null;
+      try {
+        localStorage.removeItem(STORAGE_KEYS.EXPIRY);
+      } catch (_) {}
+      window.location.href = 'verify.html';
+    }
+
+    async function verifyServerSession() {
+      if (!API_BASE) {
+        const expiry = Number(localStorage.getItem(STORAGE_KEYS.EXPIRY) || 0);
+        IS_SESSION_VERIFIED = Boolean(expiry && Date.now() < expiry);
+        SERVER_SESSION_EXPIRY = IS_SESSION_VERIFIED ? expiry : null;
+        updateSessionBadgeUI();
+        return IS_SESSION_VERIFIED;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/api/verify/status`, {
+          method: 'GET',
+          credentials: FETCH_CREDENTIALS,
+          cache: 'no-store'
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.verified === true && data.expiresAt) {
+          IS_SESSION_VERIFIED = true;
+          SERVER_SESSION_EXPIRY = Number(data.expiresAt);
+          localStorage.setItem(STORAGE_KEYS.EXPIRY, String(data.expiresAt));
+          updateSessionBadgeUI();
+          return true;
+        }
+      } catch (_) {}
+
+      IS_SESSION_VERIFIED = false;
+      SERVER_SESSION_EXPIRY = null;
+      try {
+        localStorage.removeItem(STORAGE_KEYS.EXPIRY);
+      } catch (_) {}
+      updateSessionBadgeUI();
+      return false;
+    }
+
+    function updateSessionTimer() {
+      if (IS_SESSION_VERIFIED && SERVER_SESSION_EXPIRY && Date.now() >= SERVER_SESSION_EXPIRY) {
+        IS_SESSION_VERIFIED = false;
+        SERVER_SESSION_EXPIRY = null;
+        try {
+          localStorage.removeItem(STORAGE_KEYS.EXPIRY);
+        } catch (_) {}
+      }
+      updateSessionBadgeUI();
+    }
+
+    function handleSessionActionClick() {
+      if (IS_SESSION_VERIFIED) {
+        lockSession();
+      } else {
+        window.location.href = 'verify.html';
+      }
+    }
+
+    async function lockSession() {
+      IS_SESSION_VERIFIED = false;
+      SERVER_SESSION_EXPIRY = null;
+      try {
+        localStorage.removeItem(STORAGE_KEYS.EXPIRY);
+      } catch (_) {}
+      if (API_BASE) {
+        try {
+          await fetch(`${API_BASE}/api/verify/logout`, {
+            method: 'POST',
+            credentials: FETCH_CREDENTIALS,
+            cache: 'no-store'
+          });
+        } catch (_) {}
+      }
+      updateSessionBadgeUI();
+      showToast('PDF Vault locked');
+    }
+
+    function switchTab(tab) {
+      if (tab === 'verification') {
+        window.location.href = 'verify.html';
+      } else {
+        const dashboard = document.getElementById('dashboardView');
+        if (dashboard) dashboard.classList.remove('hidden');
+      }
+    }
+
+    // ========================================================
+    // 5. BOOKMARKS & RECENTLY VIEWED (Persisted in localStorage)
+    // ========================================================
+    let BOOKMARKED_IDS = new Set();
+    let RECENT_FILES = [];
+
+    function loadSavedLibraryState() {
+      try {
+        const rawBookmarks = JSON.parse(localStorage.getItem(STORAGE_KEYS.BOOKMARKS) || '[]');
+        if (Array.isArray(rawBookmarks)) {
+          BOOKMARKED_IDS = new Set(rawBookmarks.filter(Boolean));
+        }
+      } catch (_) {
+        BOOKMARKED_IDS = new Set();
+      }
+
+      try {
+        const rawRecent = JSON.parse(localStorage.getItem(STORAGE_KEYS.RECENT) || '[]');
+        if (Array.isArray(rawRecent)) {
+          RECENT_FILES = rawRecent.filter(item => item && item.fileId).slice(0, 12);
+        }
+      } catch (_) {
+        RECENT_FILES = [];
+      }
+
+      updateSavedCounters();
+      renderRecentlyViewedShelf();
+    }
+
+    function persistBookmarks() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.BOOKMARKS, JSON.stringify(Array.from(BOOKMARKED_IDS)));
+      } catch (_) {}
+      updateSavedCounters();
+    }
+
+    function persistRecentFiles() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.RECENT, JSON.stringify(RECENT_FILES));
+      } catch (_) {}
+      updateSavedCounters();
+      renderRecentlyViewedShelf();
+    }
+
+    function updateSavedCounters() {
+      const statBm = document.getElementById('statBookmarkCount');
+      const tabBm = document.getElementById('tabBookmarkCount');
+      const tabRecent = document.getElementById('tabRecentCount');
+      if (statBm) statBm.innerText = BOOKMARKED_IDS.size.toLocaleString();
+      if (tabBm) tabBm.innerText = BOOKMARKED_IDS.size.toLocaleString();
+      if (tabRecent) tabRecent.innerText = RECENT_FILES.length.toLocaleString();
+    }
+
+    function isBookmarked(fileId) {
+      return BOOKMARKED_IDS.has(fileId);
+    }
+
+    function toggleBookmark(fileId, title) {
+      if (!fileId) return;
+      if (BOOKMARKED_IDS.has(fileId)) {
+        BOOKMARKED_IDS.delete(fileId);
+        showToast(`Removed bookmark${title ? `: ${title}` : ''}`);
+      } else {
+        BOOKMARKED_IDS.add(fileId);
+        showToast(`Bookmarked${title ? `: ${title}` : ''}`, 'amber');
+      }
+      persistBookmarks();
+      updateViewerBookmarkButton();
+      renderRecentlyViewedShelf();
+      applyFiltersAndRender();
+    }
+
+    function recordRecentlyViewed(fileObj) {
+      if (!fileObj || !fileObj.fileId) return;
+      const entry = {
+        fileId: fileObj.fileId,
+        name: fileObj.name || 'Study Document',
+        folder: fileObj.folder || 'General',
+        subject: fileObj.subject || 'General',
+        viewedAt: Date.now()
+      };
+      RECENT_FILES = [entry, ...RECENT_FILES.filter(r => r.fileId !== entry.fileId)].slice(0, 12);
+      persistRecentFiles();
+    }
+
+    function clearRecentlyViewed() {
+      RECENT_FILES = [];
+      persistRecentFiles();
+      if (activeCollectionMode === 'recent') {
+        applyFiltersAndRender();
+      }
+      showToast('Cleared recently viewed history');
+    }
+
+    function formatRelativeTime(ts) {
+      const diffSec = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+      if (diffSec < 60) return 'Just now';
+      const mins = Math.floor(diffSec / 60);
+      if (mins < 60) return `${mins}m ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}h ago`;
+      const days = Math.floor(hrs / 24);
+      return `${days}d ago`;
+    }
+
+    function renderRecentlyViewedShelf() {
+      const section = document.getElementById('recentSection');
+      const container = document.getElementById('recentShelfContainer');
+      if (!section || !container) return;
+
+      if (RECENT_FILES.length === 0) {
+        section.classList.add('hidden');
+        container.innerHTML = '';
+        return;
+      }
+
+      section.classList.remove('hidden');
+      container.innerHTML = '';
+
+      RECENT_FILES.slice(0, 8).forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'glass-card rounded-xl p-3 min-w-[220px] max-w-[240px] shrink-0 cursor-pointer flex flex-col justify-between gap-2';
+        card.onclick = () => openSecureViewer(item.fileId, item.name, item.folder, item.subject);
+
+        const saved = isBookmarked(item.fileId);
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <span class="text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 rounded-md truncate">
+              ${escapeHtml(item.subject || 'General')}
+            </span>
+            <span class="text-[10px] text-slate-400 shrink-0">${formatRelativeTime(item.viewedAt)}</span>
+          </div>
+          <div class="text-xs font-bold text-slate-900 line-clamp-2 leading-snug">${escapeHtml(item.name)}</div>
+          <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70">
+            <span class="text-[10px] text-slate-500 truncate">${escapeHtml(item.folder)}</span>
+            <button
+              type="button"
+              class="p-1 rounded-md ${saved ? 'text-amber-500' : 'text-slate-400 hover:text-amber-500'} transition shrink-0"
+              title="${saved ? 'Remove bookmark' : 'Bookmark PDF'}"
+              aria-label="${saved ? 'Remove bookmark' : 'Bookmark PDF'}"
+            >
+              <svg class="w-3.5 h-3.5" fill="${saved ? 'currentColor' : 'none'}" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
+              </svg>
+            </button>
+          </div>
+        `;
+        const bmBtn = card.querySelector('button');
+        bmBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleBookmark(item.fileId, item.name);
+        });
+        container.appendChild(card);
+      });
+    }
+
+    // ========================================================
+    // 6. SMART SEARCH & HIGHLIGHTING
+    // ========================================================
+    function filterFiles(searchQuery, allFiles) {
+      const query = (searchQuery || '').toLowerCase().trim();
+      if (!query) return allFiles;
+
+      const keywords = query.split(/\s+/).filter(Boolean);
+      return allFiles.filter(file => {
+        const fileName = (file.name || '').toLowerCase();
+        const folderName = (file.folder || '').toLowerCase();
+        const subjectName = (file.subject || '').toLowerCase();
+        const description = (file.description || '').toLowerCase();
+
+        return keywords.every(kw =>
+          fileName.includes(kw) ||
+          folderName.includes(kw) ||
+          subjectName.includes(kw) ||
+          description.includes(kw)
+        );
+      });
+    }
+
+    function highlightKeywords(text, query) {
+      if (!query || !text) return text || '';
+      const keywords = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+      if (keywords.length === 0) return text;
+
+      const escaped = keywords.map(kw => kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+      const regex = new RegExp(`(${escaped})`, 'gi');
+      return text.replace(regex, '<mark class="search-highlight">$1</mark>');
+    }
+
+    // ========================================================
+    // 7. LIVE DATA PIPELINE
+    // ========================================================
+    let LIVE_FILES = [];
+    let activeSubjectFilter = 'all';
+    let activeChapterFilter = 'all';
+    let activeCollectionMode = 'all'; // 'all' | 'bookmarks' | 'recent'
+    let activeSearchQuery = '';
+    let currentPage = 1;
+    const ITEMS_PER_PAGE = 36;
+    let viewMode = 'grid'; // 'grid' or 'list'
+
+    function parseCatalogTree(obj, currentPath = '') {
+      let files = [];
+      if (!obj || typeof obj !== 'object') return files;
+
+      for (const key of Object.keys(obj)) {
+        if (key === 'files' && Array.isArray(obj[key])) {
+          const cleanFolder = currentPath.replace(/^ICSE PoDha STUDY MATERIALS\s*[\/\\]?/, '').trim() || 'General';
+          for (const item of obj[key]) {
+            if (!item || !item.fileId) continue;
+
+            let subject = 'General';
+            const folderLower = cleanFolder.toLowerCase();
+            if (folderLower.includes('physics') || folderLower.includes('phy')) subject = 'Physics';
+            else if (folderLower.includes('chemistry') || folderLower.includes('chem')) subject = 'Chemistry';
+            else if (folderLower.includes('biology') || folderLower.includes('bio')) subject = 'Biology';
+            else if (folderLower.includes('math')) subject = 'Mathematics';
+            else if (folderLower.includes('comp') || folderLower.includes('java')) subject = 'Computer Applications';
+            else if (folderLower.includes('geo')) subject = 'Geography';
+            else if (folderLower.includes('history') || folderLower.includes('civics')) subject = 'History & Civics';
+            else if (folderLower.includes('english') || folderLower.includes('ep1') || folderLower.includes('ep2')) subject = 'English';
+            else if (folderLower.includes('robotics') || folderLower.includes('rai')) subject = 'Robotics & AI';
+            else if (folderLower.includes('top school') || folderLower.includes('prelim')) subject = 'Top Schools Prelims';
+            else if (folderLower.includes('all books') || folderLower.includes('arihant') || folderLower.includes('oswaal') || folderLower.includes('educart')) subject = 'All Books';
+
+            files.push({
+              id: item.fileId,
+              fileId: item.fileId,
+              name: item.title || 'Untitled Document',
+              folder: cleanFolder,
+              subject: subject,
+              description: `${item.title || 'Document'} in ${cleanFolder}`,
+              date: item.date || '2026-11',
+              isLargeFile: item.isLargeFile || false,
+              fallbackUrl: item.fallbackUrl || null
+            });
+          }
+        } else if (typeof obj[key] === 'object' && obj[key] !== null) {
+          const nextPath = currentPath ? `${currentPath} / ${key}` : key;
+          files = files.concat(parseCatalogTree(obj[key], nextPath));
+        }
+      }
+      return files;
+    }
+
+    async function fetchLiveCatalog(forceRefresh = false) {
+      const loadingEl = document.getElementById('catalogLoadingState');
+      const syncIcon = document.getElementById('syncSpinIcon');
+      const catalogContainer = document.getElementById('catalogDisplayContainer');
+
+      if (syncIcon) syncIcon.classList.add('animate-spin');
+      if (loadingEl) loadingEl.classList.remove('hidden');
+      if (forceRefresh && catalogContainer) catalogContainer.innerHTML = '';
+
+      try {
+        let filesData = null;
+
+        // Edge-first catalog resolution: /api/files -> data/catalog.json -> catalog.json
+        if (API_BASE) {
+          try {
+            const res = await fetch(`${API_BASE}/api/files`, { credentials: FETCH_CREDENTIALS });
+            if (res.ok) {
+              const data = await res.json();
+              if (Array.isArray(data) && data.length > 0) {
+                filesData = data;
+              }
+            }
+          } catch (_) {
+            console.info('Backend /api/files unavailable, falling back to static edge catalog JSON...');
+          }
+        }
+
+        if (!filesData) {
+          for (const candidatePath of ['data/catalog.json', 'public/data/catalog.json', 'catalog.json']) {
+            try {
+              const catRes = await fetch(candidatePath);
+              if (catRes.ok) {
+                const rawCatalog = await catRes.json();
+                filesData = parseCatalogTree(rawCatalog);
+                if (filesData.length > 0) break;
+              }
+            } catch (_) {}
+          }
+        }
+
+        if (!filesData) {
+          throw new Error('Catalog JSON could not be loaded from server or static edge data.');
+        }
+
+        LIVE_FILES = filesData || [];
+        updateCategoryPillCounts();
+        updateTopStats();
+        populateChapterDropdown();
+        applyFiltersAndRender();
+        if (forceRefresh) showToast(`Synced ${LIVE_FILES.length.toLocaleString()} live files`, 'emerald');
+      } catch (err) {
+        console.error('Error fetching live catalog:', err);
+        if (catalogContainer) {
+          catalogContainer.innerHTML = `
+            <div class="py-16 text-center glass-panel rounded-2xl p-6">
+              <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center mx-auto mb-3">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+              </div>
+              <h3 class="text-base font-bold text-slate-900">Unable to Load Catalog</h3>
+              <p class="text-xs text-slate-500 mt-1 max-w-md mx-auto">${escapeHtml(err.message)}</p>
+              <button onclick="fetchLiveCatalog(true)" class="mt-4 px-4 py-2 bg-slate-900 hover:bg-indigo-600 text-white rounded-xl text-xs font-semibold transition">
+                Retry Live Sync
+              </button>
+            </div>
+          `;
+        }
+      } finally {
+        if (loadingEl) loadingEl.classList.add('hidden');
+        if (syncIcon) syncIcon.classList.remove('animate-spin');
+      }
+    }
+
+    function updateTopStats() {
+      const totalFilesEl = document.getElementById('statTotalFiles');
+      const totalFoldersEl = document.getElementById('statTotalFolders');
+      const totalSubjectsLabel = document.getElementById('statTotalSubjectsLabel');
+
+      const folders = new Set(LIVE_FILES.map(f => f.folder));
+      const subjects = new Set(LIVE_FILES.map(f => f.subject));
+
+      if (totalFilesEl) totalFilesEl.innerText = LIVE_FILES.length.toLocaleString();
+      if (totalFoldersEl) totalFoldersEl.innerText = folders.size.toLocaleString();
+      if (totalSubjectsLabel) totalSubjectsLabel.innerText = `${subjects.size.toLocaleString()} Subjects`;
+    }
+
+    function updateCategoryPillCounts() {
+      const countMap = {};
+      LIVE_FILES.forEach(f => {
+        countMap[f.subject] = (countMap[f.subject] || 0) + 1;
+      });
+
+      const setEl = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = (val || 0).toLocaleString();
+      };
+
+      setEl('chipCountAll', LIVE_FILES.length);
+      setEl('chipCountPhysics', countMap['Physics']);
+      setEl('chipCountChemistry', countMap['Chemistry']);
+      setEl('chipCountBiology', countMap['Biology']);
+      setEl('chipCountMathematics', countMap['Mathematics']);
+      setEl('chipCountComputer', countMap['Computer Applications']);
+      setEl('chipCountGeography', countMap['Geography']);
+      setEl('chipCountHistory', countMap['History & Civics']);
+      setEl('chipCountEnglish', countMap['English']);
+      setEl('chipCountRobotics', countMap['Robotics & AI']);
+      setEl('chipCountPrelims', countMap['Top Schools Prelims']);
+      setEl('chipCountBooks', countMap['All Books']);
+    }
+
+    function populateChapterDropdown() {
+      const select = document.getElementById('chapterFilterSelect');
+      if (!select) return;
+
+      const scopedFiles = activeSubjectFilter === 'all'
+        ? LIVE_FILES
+        : LIVE_FILES.filter(f => f.subject === activeSubjectFilter);
+
+      const folderCounts = new Map();
+      scopedFiles.forEach(f => {
+        const folder = f.folder || 'General';
+        folderCounts.set(folder, (folderCounts.get(folder) || 0) + 1);
+      });
+
+      const sortedFolders = Array.from(folderCounts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+
+      select.innerHTML = '';
+      const allOpt = document.createElement('option');
+      allOpt.value = 'all';
+      allOpt.textContent = activeSubjectFilter === 'all'
+        ? `All Chapters & Folders (${sortedFolders.length})`
+        : `All ${activeSubjectFilter} Chapters (${sortedFolders.length})`;
+      select.appendChild(allOpt);
+
+      sortedFolders.forEach(([folderName, count]) => {
+        const opt = document.createElement('option');
+        opt.value = folderName;
+        const shortLabel = folderName.length > 48 ? folderName.slice(0, 45) + '...' : folderName;
+        opt.textContent = `${shortLabel} (${count})`;
+        select.appendChild(opt);
+      });
+
+      if (activeChapterFilter !== 'all' && !folderCounts.has(activeChapterFilter)) {
+        activeChapterFilter = 'all';
+      }
+      select.value = activeChapterFilter;
+    }
+
+    // ========================================================
+    // 8. FILTER & COLLECTION CONTROLLERS
+    // ========================================================
+    function handleSearchInput(value) {
+      activeSearchQuery = value;
+      currentPage = 1;
+
+      const clearBtn = document.getElementById('clearSearchBtn');
+      const keyHint = document.getElementById('searchKeyHint');
+      const hasQuery = Boolean(value.trim());
+      if (clearBtn) clearBtn.classList.toggle('hidden', !hasQuery);
+      if (keyHint) keyHint.classList.toggle('hidden', hasQuery);
+
+      applyFiltersAndRender();
+    }
+
+    function clearSearch() {
+      const input = document.getElementById('searchInput');
+      if (input) {
+        input.value = '';
+        input.focus();
+      }
+      handleSearchInput('');
+    }
+
+    function setCollectionMode(mode) {
+      activeCollectionMode = mode;
+      currentPage = 1;
+
+      document.querySelectorAll('.collection-tab').forEach(btn => {
+        const isActive = btn.getAttribute('data-collection') === mode;
+        btn.classList.toggle('bg-slate-900', isActive);
+        btn.classList.toggle('text-white', isActive);
+        btn.classList.toggle('shadow-sm', isActive);
+        btn.classList.toggle('text-slate-600', !isActive);
+      });
+
+      applyFiltersAndRender();
+    }
+
+    function setSubjectFilter(sub) {
+      activeSubjectFilter = sub;
+      activeChapterFilter = 'all';
+      currentPage = 1;
+
+      document.querySelectorAll('.subject-chip').forEach(btn => {
+        const isActive = btn.getAttribute('data-filter') === sub;
+        if (isActive) {
+          btn.className = 'subject-chip px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white font-semibold whitespace-nowrap transition shadow-sm';
+        } else {
+          btn.className = 'subject-chip px-3.5 py-1.5 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-indigo-300 hover:text-slate-900 whitespace-nowrap transition';
+        }
+      });
+
+      populateChapterDropdown();
+      applyFiltersAndRender();
+    }
+
+    function setChapterFilter(chapter) {
+      activeChapterFilter = chapter || 'all';
+      currentPage = 1;
+      applyFiltersAndRender();
+    }
+
+    function resetAllFilters() {
+      activeCollectionMode = 'all';
+      activeSubjectFilter = 'all';
+      activeChapterFilter = 'all';
+      activeSearchQuery = '';
+      currentPage = 1;
+
+      const input = document.getElementById('searchInput');
+      if (input) input.value = '';
+      const clearBtn = document.getElementById('clearSearchBtn');
+      if (clearBtn) clearBtn.classList.add('hidden');
+      const keyHint = document.getElementById('searchKeyHint');
+      if (keyHint) keyHint.classList.remove('hidden');
+
+      setCollectionMode('all');
+      setSubjectFilter('all');
+    }
+
+    function toggleViewMode() {
+      viewMode = (viewMode === 'list') ? 'grid' : 'list';
+      const label = document.getElementById('viewModeLabel');
+      if (label) label.innerText = (viewMode === 'list') ? 'Grid View' : 'List View';
+      applyFiltersAndRender();
+    }
+
+    function applyFiltersAndRender() {
+      // Base list by collection mode
+      let candidateFiles = LIVE_FILES;
+      if (activeCollectionMode === 'bookmarks') {
+        candidateFiles = LIVE_FILES.filter(f => BOOKMARKED_IDS.has(f.fileId));
+      } else if (activeCollectionMode === 'recent') {
+        const byId = new Map(LIVE_FILES.map(f => [f.fileId, f]));
+        candidateFiles = RECENT_FILES.map(r => byId.get(r.fileId) || {
+          id: r.fileId,
+          fileId: r.fileId,
+          name: r.name,
+          folder: r.folder,
+          subject: r.subject,
+          description: `${r.name} in ${r.folder}`
+        });
+      }
+
+      if (activeSubjectFilter !== 'all') {
+        candidateFiles = candidateFiles.filter(f => f.subject === activeSubjectFilter);
+      }
+
+      if (activeChapterFilter !== 'all') {
+        candidateFiles = candidateFiles.filter(f => (f.folder || 'General') === activeChapterFilter);
+      }
+
+      const filtered = filterFiles(activeSearchQuery, candidateFiles);
+
+      // Toggle Reset Filters button
+      const resetBtn = document.getElementById('resetFiltersBtn');
+      const hasActiveFilters = Boolean(
+        activeSearchQuery.trim() ||
+        activeSubjectFilter !== 'all' ||
+        activeChapterFilter !== 'all' ||
+        activeCollectionMode !== 'all'
+      );
+      if (resetBtn) resetBtn.classList.toggle('hidden', !hasActiveFilters);
+
+      // Update Results Banner
+      const resultsTextEl = document.getElementById('resultsCountText');
+      if (resultsTextEl) {
+        const scopeLabel = activeCollectionMode === 'bookmarks'
+          ? 'bookmarked files'
+          : activeCollectionMode === 'recent'
+            ? 'recently viewed files'
+            : 'study materials';
+
+        if (activeSearchQuery.trim()) {
+          resultsTextEl.innerHTML = `Found <strong class="text-slate-900">${filtered.length.toLocaleString()}</strong> ${scopeLabel} matching &ldquo;<span class="text-indigo-700 font-semibold">${escapeHtml(activeSearchQuery)}</span>&rdquo;`;
+        } else if (activeChapterFilter !== 'all') {
+          resultsTextEl.innerHTML = `Showing <strong class="text-slate-900">${filtered.length.toLocaleString()}</strong> files in <span class="text-indigo-700 font-semibold">${escapeHtml(activeChapterFilter)}</span>`;
+        } else if (activeSubjectFilter !== 'all') {
+          resultsTextEl.innerHTML = `Showing <strong class="text-slate-900">${filtered.length.toLocaleString()}</strong> ${scopeLabel} in <span class="text-indigo-700 font-semibold">${escapeHtml(activeSubjectFilter)}</span>`;
+        } else {
+          resultsTextEl.innerHTML = `Showing <strong class="text-slate-900">${filtered.length.toLocaleString()}</strong> ${scopeLabel}`;
+        }
+      }
+
+      const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE) || 1;
+      if (currentPage > totalPages) currentPage = 1;
+
+      const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+      const paginatedItems = filtered.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+
+      renderCatalogCards(paginatedItems, filtered.length, activeSearchQuery);
+
+      const pagContainer = document.getElementById('paginationContainer');
+      const pagInfo = document.getElementById('paginationInfo');
+      const pageIndicator = document.getElementById('pageIndicator');
+      const prevBtn = document.getElementById('prevPageBtn');
+      const nextBtn = document.getElementById('nextPageBtn');
+
+      if (pagContainer) {
+        if (filtered.length > ITEMS_PER_PAGE) {
+          pagContainer.classList.remove('hidden');
+          const endIndex = Math.min(startIndex + ITEMS_PER_PAGE, filtered.length);
+          if (pagInfo) pagInfo.innerText = `Showing ${startIndex + 1} to ${endIndex} of ${filtered.length.toLocaleString()} files`;
+          if (pageIndicator) pageIndicator.innerText = `Page ${currentPage} / ${totalPages}`;
+          if (prevBtn) prevBtn.disabled = (currentPage <= 1);
+          if (nextBtn) nextBtn.disabled = (currentPage >= totalPages);
+        } else {
+          pagContainer.classList.add('hidden');
+        }
+      }
+    }
+
+    function changeCatalogPage(delta) {
+      currentPage += delta;
+      applyFiltersAndRender();
+      window.scrollTo({ top: 260, behavior: 'smooth' });
+    }
+
+    // ========================================================
+    // 9. CATALOG RENDERER
+    // ========================================================
+    function renderCatalogCards(items, totalMatches, searchQuery) {
+      const container = document.getElementById('catalogDisplayContainer');
+      container.innerHTML = '';
+
+      if (items.length === 0) {
+        const emptyHeading = activeCollectionMode === 'bookmarks'
+          ? 'No bookmarked PDFs yet'
+          : activeCollectionMode === 'recent'
+            ? 'No recently viewed PDFs yet'
+            : 'No matching study materials found';
+
+        const emptySub = activeCollectionMode === 'bookmarks'
+          ? 'Click the bookmark icon on any PDF card or inside the viewer to save your favorite notes here.'
+          : activeCollectionMode === 'recent'
+            ? 'Open any PDF from the catalog and it will appear here automatically for quick resumption.'
+            : searchQuery
+              ? `No files match "${escapeHtml(searchQuery)}". Try broader keywords or reset your filters.`
+              : 'No files available for this filter combination.';
+
+        container.className = 'block';
+        container.innerHTML = `
+          <div class="py-16 text-center glass-panel rounded-2xl p-6 space-y-3">
+            <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 border border-slate-200 flex items-center justify-center mx-auto">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+              </svg>
+            </div>
+            <h3 class="text-base font-bold text-slate-900">${emptyHeading}</h3>
+            <p class="text-xs text-slate-500 max-w-md mx-auto">${emptySub}</p>
+            <div>
+              <button onclick="resetAllFilters()" class="mt-2 px-4 py-2 bg-slate-900 hover:bg-indigo-600 text-white rounded-xl text-xs font-semibold transition">
+                Browse All Materials
+              </button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      container.className = viewMode === 'grid'
+        ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'
+        : 'space-y-2.5';
+
+      items.forEach(file => {
+        const highlightedName = highlightKeywords(escapeHtml(file.name), searchQuery);
+        const highlightedFolder = highlightKeywords(escapeHtml(file.folder), searchQuery);
+        const saved = isBookmarked(file.fileId);
+
+        if (viewMode === 'grid') {
+          const card = document.createElement('article');
+          card.className = 'glass-card rounded-2xl p-5 flex flex-col justify-between cursor-pointer group';
+          card.onclick = () => openSecureViewer(file.fileId, file.name, file.folder, file.subject);
+
+          card.innerHTML = `
+            <div>
+              <div class="flex items-start justify-between gap-2 mb-3">
+                <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50/90 px-2.5 py-0.5 rounded-lg border border-indigo-200/80">
+                  ${escapeHtml(file.subject)}
+                </span>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[10px] font-mono font-semibold text-slate-500 bg-slate-100/90 px-1.5 py-0.5 rounded-md border border-slate-200/80">PDF</span>
+                  <button
+                    type="button"
+                    data-bookmark-btn="true"
+                    class="p-1 rounded-lg border ${saved ? 'bg-amber-50 border-amber-200 text-amber-500' : 'bg-white/80 border-slate-200/80 text-slate-400 hover:text-amber-500 hover:border-amber-200'} transition"
+                    title="${saved ? 'Remove bookmark' : 'Bookmark PDF'}"
+                    aria-label="${saved ? 'Remove bookmark' : 'Bookmark PDF'}"
+                  >
+                    <svg class="w-3.5 h-3.5" fill="${saved ? 'currentColor' : 'none'}" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <h3 class="text-sm font-bold text-slate-900 group-hover:text-indigo-700 transition line-clamp-2 leading-snug">
+                ${highlightedName}
+              </h3>
+              <div class="flex items-center gap-1.5 text-xs text-slate-500 mt-2 line-clamp-1" title="${escapeHtml(file.folder)}">
+                <span class="text-amber-500 shrink-0">📁</span>
+                <span class="truncate">${highlightedFolder}</span>
+              </div>
+            </div>
+
+            <div class="pt-4 border-t border-slate-200/70 mt-4 flex items-center justify-between gap-2">
+              <span class="text-[10px] font-mono text-slate-400 truncate max-w-[120px]">
+                ${escapeHtml((file.fileId || '').substring(0, 14))}...
+              </span>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 group-hover:bg-indigo-600 text-white rounded-xl text-xs font-semibold shadow-sm transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                </svg>
+                Read PDF
+              </span>
+            </div>
+          `;
+
+          const bmBtn = card.querySelector('[data-bookmark-btn]');
+          bmBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleBookmark(file.fileId, file.name);
+          });
+          container.appendChild(card);
+        } else {
+          const row = document.createElement('article');
+          row.className = 'glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 rounded-2xl cursor-pointer group';
+          row.onclick = () => openSecureViewer(file.fileId, file.name, file.folder, file.subject);
+
+          row.innerHTML = `
+            <div class="flex items-start gap-3 min-w-0 flex-1">
+              <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 border border-rose-200/80 flex items-center justify-center shrink-0 mt-0.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+                </svg>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-sm font-bold text-slate-900 group-hover:text-indigo-700 transition">
+                    ${highlightedName}
+                  </span>
+                  <span class="text-[10px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200/80 shrink-0">
+                    ${escapeHtml(file.subject)}
+                  </span>
+                </div>
+                <div class="flex items-center gap-1.5 mt-1 text-xs text-slate-500 truncate">
+                  <span class="text-amber-500">📁</span>
+                  <span class="truncate">${highlightedFolder}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/70">
+              <button
+                type="button"
+                data-bookmark-btn="true"
+                class="p-2 rounded-xl border ${saved ? 'bg-amber-50 border-amber-200 text-amber-500' : 'bg-white/85 border-slate-200/80 text-slate-400 hover:text-amber-500 hover:border-amber-200'} transition"
+                title="${saved ? 'Remove bookmark' : 'Bookmark PDF'}"
+                aria-label="${saved ? 'Remove bookmark' : 'Bookmark PDF'}"
+              >
+                <svg class="w-4 h-4" fill="${saved ? 'currentColor' : 'none'}" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
+                </svg>
+              </button>
+              <span class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 group-hover:bg-indigo-600 text-white rounded-xl text-xs font-semibold shadow-sm transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                </svg>
+                <span>Read PDF</span>
+              </span>
+            </div>
+          `;
+
+          const bmBtn = row.querySelector('[data-bookmark-btn]');
+          bmBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleBookmark(file.fileId, file.name);
+          });
+          container.appendChild(row);
+        }
+      });
+    }
+
+    function escapeHtml(text) {
+      if (!text) return '';
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // ========================================================
+    // 10. TUTORIAL MODAL CONTROLLER
+    // ========================================================
+    function openTutorialModal() {
+      const modal = document.getElementById('tutorialModal');
+      const iframe = document.getElementById('tutorialVideoFrame');
+      if (!modal) return;
+      if (iframe) {
+        iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(TUTORIAL_YOUTUBE_VIDEO_ID)}?rel=0`;
+      }
+      modal.classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+    }
+
+    function closeTutorialModal() {
+      const modal = document.getElementById('tutorialModal');
+      const iframe = document.getElementById('tutorialVideoFrame');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      if (iframe) iframe.src = 'about:blank';
+      const viewerModal = document.getElementById('secureViewerModal');
+      if (!viewerModal || viewerModal.classList.contains('hidden')) {
+        document.body.classList.remove('overflow-hidden');
+      }
+    }
+
+    // ========================================================
+    // 11. SECURE CANVAS PDF VIEWER
+    // ========================================================
+    let currentPdfDoc = null;
+    let currentPdfPage = 1;
+    let totalPdfPages = 1;
+    let currentScale = 1.25;
+    let currentViewingFile = null;
+    let currentViewingFileId = null;
+
+    function updateViewerBookmarkButton() {
+      const btn = document.getElementById('viewerBookmarkBtn');
+      const icon = document.getElementById('viewerBookmarkIcon');
+      const label = document.getElementById('viewerBookmarkLabel');
+      if (!btn || !currentViewingFileId) return;
+
+      const saved = isBookmarked(currentViewingFileId);
+      if (icon) icon.setAttribute('fill', saved ? 'currentColor' : 'none');
+      if (label) label.innerText = saved ? 'Saved' : 'Save';
+      btn.classList.toggle('text-amber-600', saved);
+      btn.classList.toggle('bg-amber-50', saved);
+      btn.classList.toggle('border-amber-300', saved);
+      btn.classList.toggle('text-slate-600', !saved);
+      btn.classList.toggle('bg-white', !saved);
+    }
+
+    function toggleCurrentViewerBookmark() {
+      if (!currentViewingFileId) return;
+      toggleBookmark(currentViewingFileId, currentViewingFile ? currentViewingFile.name : '');
+    }
+
+    async function resolveTelegramFileStream(fileId) {
+      return `${API_BASE}/api/stream/${encodeURIComponent(fileId)}`;
+    }
+
+    async function renderPage(pageNum) {
+      if (!currentPdfDoc) return;
+      currentPdfPage = pageNum;
+
+      const canvas = document.getElementById('pdfCanvas');
+      const ctx = canvas.getContext('2d');
+      const page = await currentPdfDoc.getPage(pageNum);
+
+      const viewport = page.getViewport({ scale: currentScale });
+      canvas.height = viewport.height;
+      canvas.width = viewport.width;
+
+      await page.render({ canvasContext: ctx, viewport }).promise;
+
+      document.getElementById('currentPageInput').value = pageNum;
+      document.getElementById('currentPageInput').max = totalPdfPages;
+      document.getElementById('totalPagesSpan').innerText = totalPdfPages;
+      document.getElementById('viewerPrevPageBtn').disabled = (pageNum <= 1);
+      document.getElementById('viewerNextPageBtn').disabled = (pageNum >= totalPdfPages);
+      document.getElementById('zoomLevelDisplay').innerText = `${Math.round(currentScale * 100)}%`;
+    }
+
+    function changeViewerPage(offset) {
+      const target = currentPdfPage + offset;
+      if (target >= 1 && target <= totalPdfPages) {
+        renderPage(target);
+      }
+    }
+
+    function onPageInputChange(val) {
+      const num = parseInt(val, 10);
+      if (!isNaN(num) && num >= 1 && num <= totalPdfPages) {
+        renderPage(num);
+      } else {
+        document.getElementById('currentPageInput').value = currentPdfPage;
+      }
+    }
+
+    function adjustZoom(delta) {
+      currentScale = Math.min(Math.max(currentScale + delta, 0.5), 3.0);
+      renderPage(currentPdfPage);
+    }
+
+    function fitWidthZoom() {
+      const container = document.getElementById('viewerBodyViewport');
+      if (!container || !currentPdfDoc) return;
+      const targetWidth = Math.min(container.clientWidth - 48, 980);
+      currentPdfDoc.getPage(currentPdfPage).then(page => {
+        const unscaledViewport = page.getViewport({ scale: 1.0 });
+        currentScale = targetWidth / unscaledViewport.width;
+        renderPage(currentPdfPage);
+      });
+    }
+
+    async function openSecureViewer(fileId, title, folder, subject) {
+      // Enforce ShrinkMe 24h verification gate strictly when opening protected Vault PDFs
+      if (!IS_SESSION_VERIFIED) {
+        const verifiedNow = await verifyServerSession();
+        if (!verifiedNow) {
+          bounceToVerification();
+          return;
+        }
+      }
+
+      const modal = document.getElementById('secureViewerModal');
+      const titleEl = document.getElementById('viewerModalTitle');
+      const fileIdBadge = document.getElementById('viewerFileIdBadge');
+      const overlay = document.getElementById('viewerLoadingOverlay');
+      const statusMsg = document.getElementById('viewerStatusMessage');
+      const subStatus = document.getElementById('viewerSubStatus');
+      const canvasWrapper = document.getElementById('canvasWrapper');
+      const fallbackContainer = document.getElementById('viewerFallbackContainer');
+      const largeFileContainer = document.getElementById('viewerLargeFileContainer');
+      const toolbar = document.getElementById('viewerToolbar');
+
+      currentViewingFileId = fileId;
+      currentViewingFile = { fileId, name: title || 'Document Preview', folder: folder || 'General', subject: subject || 'General' };
+      recordRecentlyViewed(currentViewingFile);
+      updateViewerBookmarkButton();
+
+      titleEl.innerText = title || 'Document Preview';
+      fileIdBadge.innerText = `ID: ${fileId}`;
+
+      modal.classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+      overlay.classList.remove('opacity-0', 'pointer-events-none');
+      if (fallbackContainer) fallbackContainer.classList.add('hidden');
+      if (largeFileContainer) largeFileContainer.classList.add('hidden');
+      canvasWrapper.classList.remove('hidden');
+      if (toolbar) toolbar.classList.remove('opacity-40', 'pointer-events-none');
+
+      statusMsg.innerText = 'Connecting to Secure Stream Proxy...';
+      subStatus.innerText = `Resolving document [${fileId.substring(0, 16)}...]`;
+
+      let resolvedTelegramLink = PUBLIC_CONFIG.telegramChannelLink;
+
+      try {
+        let isLargeFile = false;
+        let fileSizeBytes = null;
+
+        if (API_BASE) {
+          try {
+            const resolveRes = await fetch(`${API_BASE}/api/resolve/${encodeURIComponent(fileId)}`, {
+              credentials: FETCH_CREDENTIALS
+            });
+            if (resolveRes.status === 401) {
+              bounceToVerification();
+              return;
+            }
+            const data = await resolveRes.json().catch(() => ({}));
+            if (resolveRes.status === 429) {
+              showFallbackViewer(
+                fileId,
+                title,
+                folder,
+                new Error((data && data.message) || 'Too many document requests. Please wait a moment before trying again.'),
+                resolvedTelegramLink
+              );
+              return;
+            }
+
+            if (data && data.telegramLink) {
+              resolvedTelegramLink = data.telegramLink;
+            }
+            if (data && data.isLargeFile && data.streamUrl) {
+              showLargeFileModal(title, data.streamUrl, folder, null);
+              return;
+            }
+            if (resolveRes.status === 413 || (data && data.error === 'FILE_TOO_LARGE')) {
+              isLargeFile = true;
+              fileSizeBytes = (data && data.fileSize) || null;
+            }
+          } catch (resolveErr) {
+            console.warn('Pre-check resolve skipped:', resolveErr.message);
+          }
+        }
+
+        if (isLargeFile) {
+          showLargeFileModal(fileId, title, folder, fileSizeBytes, resolvedTelegramLink);
+          return;
+        }
+
+        const streamUrl = await resolveTelegramFileStream(fileId);
+        statusMsg.innerText = 'Streaming document pages...';
+        subStatus.innerText = 'Rendering PDF onto secure canvas';
+
+        const loadingTask = pdfjsLib.getDocument({
+          url: streamUrl,
+          withCredentials: true,
+          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+          cMapPacked: true,
+          disableAutoFetch: false,
+          disableStream: false
+        });
+
+        currentPdfDoc = await loadingTask.promise;
+        totalPdfPages = currentPdfDoc.numPages;
+        currentPdfPage = 1;
+
+        await renderPage(1);
+        overlay.classList.add('opacity-0', 'pointer-events-none');
+      } catch (err) {
+        console.warn('Stream resolution notice:', err);
+        const errMsg = (err && err.message) ? err.message.toLowerCase() : '';
+        if (errMsg.includes('file is too big') || errMsg.includes('file_too_large') || errMsg.includes('exceeds 20mb')) {
+          showLargeFileModal(fileId, title, folder, null, resolvedTelegramLink);
+        } else {
+          showFallbackViewer(fileId, title, folder, err, resolvedTelegramLink);
+        }
+      }
+    }
+
+    function showFallbackViewer(fileId, title, folder, error, telegramLink) {
+      const overlay = document.getElementById('viewerLoadingOverlay');
+      const canvasWrapper = document.getElementById('canvasWrapper');
+      const fallbackContainer = document.getElementById('viewerFallbackContainer');
+      const largeFileContainer = document.getElementById('viewerLargeFileContainer');
+      const toolbar = document.getElementById('viewerToolbar');
+
+      if (overlay) overlay.classList.add('opacity-0', 'pointer-events-none');
+      if (canvasWrapper) canvasWrapper.classList.add('hidden');
+      if (toolbar) toolbar.classList.add('opacity-40', 'pointer-events-none');
+      if (largeFileContainer) largeFileContainer.classList.add('hidden');
+
+      const docTitleEl = document.getElementById('fallbackDocTitle');
+      const docFolderEl = document.getElementById('fallbackDocFolder');
+      const fileIdEl = document.getElementById('fallbackFileIdDisplay');
+      const errorDetailEl = document.getElementById('fallbackErrorDetail');
+      const statusBadge = document.getElementById('fallbackStatusBadge');
+      const tgLinkEl = document.getElementById('fallbackTelegramLink');
+
+      if (docTitleEl) docTitleEl.innerText = title || 'Study Document';
+      if (docFolderEl) docFolderEl.innerText = `📁 ${folder || 'Curated Material'}`;
+      if (fileIdEl) fileIdEl.innerText = `ID: ${fileId}`;
+
+      const linkHref = telegramLink || PUBLIC_CONFIG.telegramChannelLink;
+      if (tgLinkEl) {
+        if (linkHref) {
+          tgLinkEl.href = linkHref;
+          tgLinkEl.classList.remove('hidden');
+        } else {
+          tgLinkEl.classList.add('hidden');
+        }
+      }
+
+      let errorMsg = error && error.message ? error.message : 'Unable to stream file directly.';
+      if (errorMsg.includes('Failed to fetch') || errorMsg.includes('NetworkError')) {
+        errorMsg = 'Backend stream proxy is currently unreachable. Ensure the portal server is running with TELEGRAM_BOT_TOKEN configured.';
+        if (statusBadge) statusBadge.innerText = 'Server Proxy Offline';
+      } else {
+        if (statusBadge) statusBadge.innerText = 'Direct Access Notice';
+      }
+
+      if (errorDetailEl) errorDetailEl.innerText = errorMsg;
+      if (fallbackContainer) fallbackContainer.classList.remove('hidden');
+    }
+
+    function showLargeFileModal(arg1, arg2, folder, fileSizeBytes, telegramLink) {
+      const modal = document.getElementById('secureViewerModal');
+      const overlay = document.getElementById('viewerLoadingOverlay');
+      const canvasWrapper = document.getElementById('canvasWrapper');
+      const fallbackContainer = document.getElementById('viewerFallbackContainer');
+      const largeFileContainer = document.getElementById('viewerLargeFileContainer');
+      const toolbar = document.getElementById('viewerToolbar');
+      const titleEl = document.getElementById('viewerModalTitle');
+      const fileIdBadge = document.getElementById('viewerFileIdBadge');
+
+      let title = 'Large Study Document';
+      let streamUrl = null;
+      let fileId = currentViewingFileId || '';
+
+      if (typeof arg2 === 'string' && (arg2.startsWith('http://') || arg2.startsWith('https://') || arg2.startsWith('/'))) {
+        title = arg1 || 'Large Study Document';
+        streamUrl = arg2;
+      } else {
+        if (arg1) fileId = arg1;
+        if (arg2) title = arg2;
+      }
+
+      if (modal) modal.classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+
+      if (titleEl) titleEl.innerText = title;
+      if (fileIdBadge && fileId) fileIdBadge.innerText = `ID: ${fileId}`;
+
+      if (overlay) overlay.classList.add('opacity-0', 'pointer-events-none');
+      if (canvasWrapper) canvasWrapper.classList.add('hidden');
+      if (fallbackContainer) fallbackContainer.classList.add('hidden');
+      if (toolbar) toolbar.classList.add('opacity-40', 'pointer-events-none');
+
+      const docTitleEl = document.getElementById('largeFileDocTitle');
+      const docFolderEl = document.getElementById('largeFileDocFolder');
+      const fileIdEl = document.getElementById('largeFileIdDisplay');
+      const sizeDisplayEl = document.getElementById('largeFileSizeDisplay');
+      const linkEl = document.getElementById('largeFileTelegramLink');
+      const btnTextEl = document.getElementById('largeFileBtnText');
+      const bannerDescEl = document.getElementById('largeFileBannerDesc');
+
+      if (docTitleEl) docTitleEl.innerText = title;
+      if (docFolderEl) docFolderEl.innerText = `📁 ${folder || 'Study Materials'}`;
+      if (fileIdEl) fileIdEl.innerText = `ID: ${fileId || 'Cloud Mirror'}`;
+
+      const fallbackTg = telegramLink || PUBLIC_CONFIG.telegramChannelLink;
+
+      if (streamUrl) {
+        if (linkEl) {
+          linkEl.href = streamUrl;
+          linkEl.classList.remove('hidden');
+        }
+        const isArchive = streamUrl.includes('archive.org');
+        if (btnTextEl) {
+          btnTextEl.innerText = isArchive ? 'Open via Internet Archive (24/7 Mirror)' : 'Open Direct Mirror (No Size Limit)';
+        }
+        if (bannerDescEl) {
+          bannerDescEl.innerHTML = isArchive
+            ? 'This document is mirrored on the <strong class="text-slate-900">Internet Archive</strong> for high-speed public access with no size limits.'
+            : 'This file is <strong class="text-slate-900">larger than 20 MB</strong>. Open it directly via the high-speed mirror link below.';
+        }
+      } else if (fallbackTg && linkEl) {
+        linkEl.href = fallbackTg;
+        linkEl.classList.remove('hidden');
+        if (btnTextEl) btnTextEl.innerText = 'Open / Download in Telegram (Up to 2 GB)';
+      } else if (linkEl) {
+        linkEl.classList.add('hidden');
+      }
+
+      if (sizeDisplayEl) {
+        if (fileSizeBytes && fileSizeBytes > 0) {
+          const sizeMB = (fileSizeBytes / (1024 * 1024)).toFixed(1);
+          sizeDisplayEl.innerText = `${sizeMB} MB (exceeds 20 MB limit)`;
+        } else {
+          sizeDisplayEl.innerText = 'larger than 20 MB';
+        }
+      }
+
+      if (largeFileContainer) largeFileContainer.classList.remove('hidden');
+    }
+
+    function copyCurrentFileId() {
+      if (!currentViewingFileId) return;
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(currentViewingFileId)
+          .then(() => showToast('Copied File ID to clipboard', 'emerald'))
+          .catch(() => prompt('File ID:', currentViewingFileId));
+      } else {
+        prompt('File ID:', currentViewingFileId);
+      }
+    }
+
+    async function loadSampleDemoPdf() {
+      const overlay = document.getElementById('viewerLoadingOverlay');
+      const statusMsg = document.getElementById('viewerStatusMessage');
+      const subStatus = document.getElementById('viewerSubStatus');
+      const canvasWrapper = document.getElementById('canvasWrapper');
+      const fallbackContainer = document.getElementById('viewerFallbackContainer');
+      const toolbar = document.getElementById('viewerToolbar');
+
+      if (fallbackContainer) fallbackContainer.classList.add('hidden');
+      if (canvasWrapper) canvasWrapper.classList.remove('hidden');
+      if (toolbar) toolbar.classList.remove('opacity-40', 'pointer-events-none');
+      if (overlay) overlay.classList.remove('opacity-0', 'pointer-events-none');
+
+      statusMsg.innerText = 'Loading test canvas stream...';
+      subStatus.innerText = 'Verifying PDF.js rendering engine';
+
+      try {
+        const demoUrl = 'https://raw.githubusercontent.com/mozilla/pdf.js/ba2edeae/web/compressed.tracemonkey-pldi-09.pdf';
+        const loadingTask = pdfjsLib.getDocument(demoUrl);
+        currentPdfDoc = await loadingTask.promise;
+        totalPdfPages = currentPdfDoc.numPages;
+        currentPdfPage = 1;
+        await renderPage(1);
+        overlay.classList.add('opacity-0', 'pointer-events-none');
+      } catch (_) {
+        statusMsg.innerText = 'Offline Notice';
+        subStatus.innerText = 'Internet connectivity is required to load the sample PDF.';
+      }
+    }
+
+    function closeSecureViewer() {
+      const modal = document.getElementById('secureViewerModal');
+      const fallbackContainer = document.getElementById('viewerFallbackContainer');
+      const largeFileContainer = document.getElementById('viewerLargeFileContainer');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      if (fallbackContainer) fallbackContainer.classList.add('hidden');
+      if (largeFileContainer) largeFileContainer.classList.add('hidden');
+      currentPdfDoc = null;
+      const tutorialModal = document.getElementById('tutorialModal');
+      if (!tutorialModal || tutorialModal.classList.contains('hidden')) {
+        document.body.classList.remove('overflow-hidden');
+      }
+    }
+
+    // ========================================================
+    // 11B. AUTOMATED r/ICSE NEW RELEASES FEED (NO SHRINKME GATE)
+    // ========================================================
+    let REDDIT_RELEASES = [];
+    let activeRedditCategory = 'all';
+
+    async function loadRedditReleases() {
+      const loadingEl = document.getElementById('redditLoadingState');
+      const gridEl = document.getElementById('redditReleasesGrid');
+      const updatedBadge = document.getElementById('redditUpdatedBadge');
+
+      const candidateUrls = [
+        'data/reddit-releases.json',
+        'public/data/reddit-releases.json'
+      ];
+      if (API_BASE) {
+        candidateUrls.push(`${API_BASE}/api/reddit-releases`);
+      }
+
+      let payload = null;
+      for (const url of candidateUrls) {
+        try {
+          const res = await fetch(url);
+          if (res.ok) {
+            const parsed = await res.json();
+            if (parsed && Array.isArray(parsed.items)) {
+              payload = parsed;
+              break;
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (loadingEl) loadingEl.classList.add('hidden');
+      if (gridEl) gridEl.classList.remove('hidden');
+
+      REDDIT_RELEASES = payload && Array.isArray(payload.items) ? payload.items : [];
+      if (updatedBadge && payload && payload.updatedAt) {
+        const ts = Date.parse(payload.updatedAt);
+        if (Number.isFinite(ts)) {
+          updatedBadge.innerText = `• Synced ${formatRelativeTime(ts)}`;
+        }
+      }
+
+      renderRedditReleases();
+    }
+
+    function setRedditCategoryFilter(cat) {
+      activeRedditCategory = cat || 'all';
+      document.querySelectorAll('.reddit-filter-pill').forEach(btn => {
+        const isActive = btn.getAttribute('data-rfilter') === activeRedditCategory;
+        btn.classList.toggle('bg-slate-900', isActive);
+        btn.classList.toggle('text-white', isActive);
+        btn.classList.toggle('shadow-sm', isActive);
+        btn.classList.toggle('text-slate-600', !isActive);
+      });
+      renderRedditReleases();
+    }
+
+    function renderRedditReleases() {
+      const gridEl = document.getElementById('redditReleasesGrid');
+      if (!gridEl) return;
+      gridEl.innerHTML = '';
+
+      const filtered = activeRedditCategory === 'all'
+        ? REDDIT_RELEASES
+        : REDDIT_RELEASES.filter(item => (item.category || '') === activeRedditCategory);
+
+      if (filtered.length === 0) {
+        gridEl.className = 'block';
+        gridEl.innerHTML = `
+          <div class="glass-subtle rounded-2xl p-6 text-center text-xs text-slate-500">
+            No r/ICSE study releases matched this filter yet.
+          </div>
+        `;
+        return;
+      }
+
+      gridEl.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5';
+
+      filtered.slice(0, 8).forEach(item => {
+        const card = document.createElement('article');
+        card.className = 'glass-card rounded-2xl p-4 flex flex-col justify-between gap-3';
+
+        const createdMs = item.createdUtc ? Number(item.createdUtc) * 1000 : Date.parse(item.createdIso || '');
+        const relTime = Number.isFinite(createdMs) ? formatRelativeTime(createdMs) : 'Recent';
+        const targetHref = (item.externalUrl && /^https?:\/\//i.test(item.externalUrl))
+          ? item.externalUrl
+          : (item.permalink && /^https?:\/\//i.test(item.permalink) ? item.permalink : 'https://www.reddit.com/r/ICSE/');
+
+        card.innerHTML = `
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-orange-50 text-orange-700 border border-orange-200/80 truncate max-w-[130px]">
+                ${escapeHtml(item.flair || 'Resources')}
+              </span>
+              <span class="text-[10px] font-medium text-indigo-700 bg-indigo-50/90 border border-indigo-200/70 px-2 py-0.5 rounded-md truncate">
+                ${escapeHtml(item.subject || 'ICSE')}
+              </span>
+            </div>
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 leading-snug line-clamp-2">
+              ${escapeHtml(item.title)}
+            </h3>
+          </div>
+
+          <div class="pt-2.5 border-t border-slate-200/70 flex items-center justify-between gap-2 text-[11px]">
+            <div class="text-slate-500 truncate">
+              <span class="font-medium text-slate-700">${escapeHtml(item.author || 'u/ICSE_Member')}</span>
+              <span>&bull; ${escapeHtml(relTime)}</span>
+            </div>
+            <a
+              href="${escapeHtml(targetHref)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:text-indigo-800 shrink-0 transition"
+            >
+              <span>Open</span>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+              </svg>
+            </a>
+          </div>
+        `;
+        gridEl.appendChild(card);
+      });
+    }
+
+    // ========================================================
+    // 11C. THUMBNAIL-FIRST YOUTUBE VIDEO SEARCH (NO RAW URLS)
+    // ========================================================
+    const CLIENT_FALLBACK_VIDEOS = [
+      { videoId: 'MCOOJymaubo', title: 'Calorimetry Complete Chapter in One Shot | Class 10 Physics | ICSE Board', channel: 'ICSE Wallah 9 & 10', subject: 'Physics' },
+      { videoId: '428ft-CQwpM', title: 'Refraction of Light at Plane Surfaces Complete Chapter | ICSE Class 10 Physics', channel: 'ICSE Wallah 9 & 10', subject: 'Physics' },
+      { videoId: 'n6mqxJEp06c', title: 'Organic Chemistry One Shot | Complete Chapter Revision | ICSE Class 10 Chemistry', channel: 'Sir Tarun Rupani', subject: 'Chemistry' },
+      { videoId: 'eZxqMDr6cwE', title: 'Study of Compounds — Ammonia, Nitric & Sulphuric Acid in One Shot | ICSE Class 10', channel: 'ICSE Wallah 9 & 10', subject: 'Chemistry' },
+      { videoId: 'xpM28trfzSo', title: 'Genetics: Some Basic Fundamentals Complete Chapter | ICSE Class 10 Biology', channel: 'ICSE Wallah 9 & 10', subject: 'Biology' },
+      { videoId: 'TGT0rQRGoiw', title: 'Master Trigonometry in One Shot — ICSE Class 10 Maths in 30 Minutes', channel: 'ICSE 9 & 10 by Unacademy', subject: 'Mathematics' },
+      { videoId: 'ETzNsabQ26M', title: 'Complete Topography in One Shot — 10 Marks Guaranteed | ICSE Class 10 Geography', channel: 'ICSE 9 & 10 by Unacademy', subject: 'Geography' },
+      { videoId: 'QqI-D79u794', title: 'Objects & OOP in Java Explained with Examples | ICSE Computer Applications', channel: 'SkillUni By Abbas', subject: 'Computer Applications' },
+      { videoId: 'V-RO5dFTaf4', title: 'Julius Caesar Act 3 Complete Explanation & Scene Analysis | ICSE Class 10 English', channel: 'ICSE Class 9 & 10', subject: 'English' }
+    ];
+
+    let youtubeDebounceTimer = null;
+
+    function buildVideoPosterFallbackSvg(subjectText) {
+      const safeSubj = String(subjectText || 'ICSE Lecture').replace(/[^A-Za-z0-9 &]/g, '').slice(0, 22);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270" viewBox="0 0 480 270"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#e0e7ff"/><stop offset="100%" stop-color="#fae8ff"/></linearGradient></defs><rect width="480" height="270" fill="url(#g)"/><circle cx="240" cy="122" r="30" fill="#0f172a" fill-opacity="0.85"/><polygon points="233,109 233,135 255,122" fill="#ffffff"/><text x="240" y="185" text-anchor="middle" font-family="Inter,sans-serif" font-size="16" font-weight="700" fill="#1e293b">${safeSubj}</text></svg>`;
+      return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+    }
+
+    function handleYoutubeSearchInput(val) {
+      const clearBtn = document.getElementById('clearYoutubeSearchBtn');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !String(val || '').trim());
+
+      document.querySelectorAll('.yt-topic-chip').forEach(btn => {
+        const matches = btn.getAttribute('data-yttopic').toLowerCase() === String(val || '').trim().toLowerCase();
+        btn.className = matches
+          ? 'yt-topic-chip px-3 py-1 rounded-xl bg-slate-900 text-white font-semibold whitespace-nowrap transition'
+          : 'yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition';
+      });
+
+      clearTimeout(youtubeDebounceTimer);
+      youtubeDebounceTimer = setTimeout(() => {
+        executeYoutubeSearch(val);
+      }, 220);
+    }
+
+    function selectYoutubeTopic(topic) {
+      const input = document.getElementById('youtubeSearchInput');
+      if (input) input.value = topic;
+      const clearBtn = document.getElementById('clearYoutubeSearchBtn');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !topic);
+
+      document.querySelectorAll('.yt-topic-chip').forEach(btn => {
+        const isActive = btn.getAttribute('data-yttopic') === topic;
+        btn.className = isActive
+          ? 'yt-topic-chip px-3 py-1 rounded-xl bg-slate-900 text-white font-semibold whitespace-nowrap transition'
+          : 'yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition';
+      });
+
+      executeYoutubeSearch(topic);
+    }
+
+    function clearYoutubeSearch() {
+      selectYoutubeTopic('');
+      const input = document.getElementById('youtubeSearchInput');
+      if (input) input.focus();
+    }
+
+    async function executeYoutubeSearch(rawQuery = '') {
+      const loadingEl = document.getElementById('youtubeLoadingState');
+      const gridEl = document.getElementById('youtubeResultsGrid');
+      const badgeEl = document.getElementById('youtubeSourceBadge');
+      const q = String(rawQuery || '').trim();
+
+      if (loadingEl) loadingEl.classList.remove('hidden');
+      if (gridEl) gridEl.classList.add('hidden');
+
+      let items = null;
+      let source = 'curated-icse';
+
+      if (API_BASE) {
+        try {
+          const res = await fetch(`${API_BASE}/api/youtube-search?q=${encodeURIComponent(q)}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data && Array.isArray(data.items)) {
+              items = data.items;
+              source = data.source || 'curated-icse';
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (!items) {
+        const lower = q.toLowerCase();
+        const filtered = !lower
+          ? CLIENT_FALLBACK_VIDEOS
+          : CLIENT_FALLBACK_VIDEOS.filter(v =>
+              `${v.title} ${v.subject} ${v.channel}`.toLowerCase().includes(lower)
+            );
+        items = filtered.map(v => ({
+          ...v,
+          thumbnailUrl: `https://i.ytimg.com/vi/${encodeURIComponent(v.videoId)}/hqdefault.jpg`,
+          watchUrl: `https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}`
+        }));
+      }
+
+      if (badgeEl) {
+        badgeEl.innerText = source === 'youtube-api' ? 'Live YouTube' : 'Curated ICSE';
+      }
+      if (loadingEl) loadingEl.classList.add('hidden');
+      if (gridEl) gridEl.classList.remove('hidden');
+
+      renderYoutubeCards(items, q);
+    }
+
+    function renderYoutubeCards(items, query) {
+      const gridEl = document.getElementById('youtubeResultsGrid');
+      if (!gridEl) return;
+      gridEl.innerHTML = '';
+
+      if (!Array.isArray(items) || items.length === 0) {
+        gridEl.className = 'block';
+        gridEl.innerHTML = `
+          <div class="glass-subtle rounded-2xl p-8 text-center space-y-2.5">
+            <div class="text-sm font-bold text-slate-900">No matching ICSE video lectures found</div>
+            <p class="text-xs text-slate-500">Try searching for topics like "Calorimetry", "Organic Chemistry", "Topography", "Trigonometry", or "Java".</p>
+            <button type="button" onclick="selectYoutubeTopic('')" class="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold transition">
+              Show Featured Lectures
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      gridEl.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4';
+
+      items.forEach(video => {
+        const cleanId = String(video.videoId || '').replace(/[^A-Za-z0-9_-]/g, '');
+        const watchHref = (video.watchUrl && /^https:\/\/(?:www\.)?youtube\.com\/watch\?v=/i.test(video.watchUrl))
+          ? video.watchUrl
+          : `https://www.youtube.com/watch?v=${encodeURIComponent(cleanId)}`;
+        const thumbSrc = (video.thumbnailUrl && /^https:\/\/i\.ytimg\.com\//i.test(video.thumbnailUrl))
+          ? video.thumbnailUrl
+          : `https://i.ytimg.com/vi/${encodeURIComponent(cleanId)}/hqdefault.jpg`;
+
+        const card = document.createElement('article');
+        card.className = 'glass-card rounded-2xl overflow-hidden flex flex-col justify-between group';
+
+        card.innerHTML = `
+          <div>
+            <a
+              href="${escapeHtml(watchHref)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="block relative aspect-video bg-slate-100 overflow-hidden"
+              aria-label="Watch ${escapeHtml(video.title)} on YouTube"
+            >
+              <img
+                src="${escapeHtml(thumbSrc)}"
+                alt="${escapeHtml(video.title)}"
+                loading="lazy"
+                decoding="async"
+                class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+              >
+              <span class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-lg bg-white/90 backdrop-blur-md text-[10px] font-bold text-slate-900 border border-white/80 shadow-sm">
+                ${escapeHtml(video.subject || 'ICSE Class 10')}
+              </span>
+              <span class="absolute inset-0 flex items-center justify-center bg-slate-900/10 group-hover:bg-slate-900/20 transition">
+                <span class="w-11 h-11 rounded-full bg-white/90 backdrop-blur-md text-rose-600 flex items-center justify-center shadow-lg group-hover:scale-105 transition">
+                  <svg class="w-5 h-5 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M8 5v14l11-7z"/>
+                  </svg>
+                </span>
+              </span>
+            </a>
+
+            <div class="p-4 space-y-1.5">
+              <h3 class="text-sm font-bold text-slate-900 group-hover:text-indigo-700 transition line-clamp-2 leading-snug">
+                ${escapeHtml(video.title)}
+              </h3>
+              <p class="text-xs text-slate-500 font-medium truncate">
+                ${escapeHtml(video.channel || 'ICSE Educator')}
+              </p>
+            </div>
+          </div>
+
+          <div class="px-4 pb-4 pt-2 border-t border-slate-200/70 flex items-center justify-between gap-2">
+            <span class="text-[11px] font-medium text-slate-500">YouTube Lecture</span>
+            <a
+              href="${escapeHtml(watchHref)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-rose-600 text-white text-xs font-semibold transition shadow-sm"
+            >
+              <span>Watch Lecture</span>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+              </svg>
+            </a>
+          </div>
+        `;
+
+        const img = card.querySelector('img');
+        if (img) {
+          img.addEventListener('error', () => {
+            img.src = buildVideoPosterFallbackSvg(video.subject);
+          }, { once: true });
+        }
+
+        gridEl.appendChild(card);
+      });
+    }
+
+    // ========================================================
+    // 12. INITIALIZATION & KEYBOARD SHORTCUTS
+    // ========================================================
+    document.addEventListener('DOMContentLoaded', async () => {
+      // Restore saved Light/Glass mode
+      const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME) || 'glass';
+      applySurfaceTheme(savedTheme);
+
+      // Update initial view toggle label
+      const viewLabel = document.getElementById('viewModeLabel');
+      if (viewLabel) viewLabel.innerText = viewMode === 'list' ? 'Grid View' : 'List View';
+
+      // Load saved bookmarks & recent files
+      loadSavedLibraryState();
+
+      // Load r/ICSE feed, YouTube lectures, and study catalog immediately (no ShrinkMe gate on browsing)
+      loadPublicConfig();
+      loadRedditReleases();
+      executeYoutubeSearch('');
+      fetchLiveCatalog();
+
+      // Check server-verified 24h PDF streaming session status in parallel
+      await verifyServerSession();
+      setInterval(updateSessionTimer, 30000);
+
+      // Global Keyboard Shortcuts ('/' focus search, 'Esc' close modals, arrows for PDF pages)
+      document.addEventListener('keydown', (e) => {
+        const tag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
+        const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
+        const viewerModal = document.getElementById('secureViewerModal');
+        const tutorialModal = document.getElementById('tutorialModal');
+        const viewerOpen = viewerModal && !viewerModal.classList.contains('hidden');
+        const tutorialOpen = tutorialModal && !tutorialModal.classList.contains('hidden');
+
+        // '/' to focus search
+        if (e.key === '/' && !isTyping && !viewerOpen && !tutorialOpen) {
+          e.preventDefault();
+          const searchInput = document.getElementById('searchInput');
+          if (searchInput) searchInput.focus();
+          return;
+        }
+
+        // 'Esc' to close open modals or clear/blur search
+        if (e.key === 'Escape') {
+          if (tutorialOpen) {
+            e.preventDefault();
+            closeTutorialModal();
+            return;
+          }
+          if (viewerOpen) {
+            e.preventDefault();
+            closeSecureViewer();
+            return;
+          }
+          const searchInput = document.getElementById('searchInput');
+          if (document.activeElement === searchInput) {
+            if (searchInput.value) clearSearch();
+            searchInput.blur();
+            return;
+          }
+        }
+
+        // PDF Page navigation when viewer is open
+        if (viewerOpen && !isTyping) {
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            changeViewerPage(-1);
+            return;
+          }
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            changeViewerPage(1);
+            return;
+          }
+        }
+
+        // Print & Save protection on viewer
+        if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P' || e.key === 's' || e.key === 'S')) {
+          e.preventDefault();
+          return false;
+        }
+      });
+
+      // Block Right-Click inside Secure PDF Viewer Viewport
+      const viewerViewport = document.getElementById('viewerBodyViewport');
+      if (viewerViewport) {
+        viewerViewport.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          return false;
+        });
+      }
+    });
+  </script>
+</body>
+</html>

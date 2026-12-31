@@ -1,0 +1,18 @@
+# Cloudflare Pages / Workers Configuration Template for ICSE PoDha
+# Static frontend assets & public JSON catalogs deploy from ./public to Cloudflare's global edge.
+# Verification (/api/shorten-url, /api/verify/*), PDF streaming (/api/stream/*, /api/resolve/*),
+# and server-cached YouTube search (/api/youtube-search) remain strictly server-side.
+#
+# Never commit private tokens or secrets in this file. Configure secrets via:
+#   npx wrangler pages secret put TELEGRAM_BOT_TOKEN
+#   npx wrangler pages secret put SHRINKME_API_TOKEN
+#   npx wrangler pages secret put VERIFICATION_SECRET
+#   npx wrangler pages secret put YOUTUBE_API_KEY
+
+name = "icse-podha-portal"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "public"
+
+[vars]
+# Non-secret public configuration variables only
+NODE_ENV = "production"
