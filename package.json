@@ -1,13 +1,12 @@
 {
   "name": "podha-resources-portal",
-  "version": "2.0.0",
-  "description": "ICSE PoDha Class 10 Study Resource Portal - Live Telegram Bot Catalog & Search Engine",
+  "version": "3.0.0",
+  "description": "ICSE PoDha Class 10 Study Resource Portal - Cloudflare Pages & Functions Edge Study Vault",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "build": "node scripts/build_public.mjs",
-    "sync:reddit": "node scripts/fetch_reddit_releases.mjs",
-    "check": "node --check server.js && node --check scripts/build_public.mjs && node --check scripts/fetch_reddit_releases.mjs",
+    "check": "node --check server.js && node --check scripts/build_public.mjs && node --check functions/_shared.js && node --check functions/_middleware.js && node --check functions/healthz.js && node --check functions/api/config.js && node --check functions/api/youtube-search.js && node --check functions/api/resolve/[fileId].js && node --check functions/api/stream/[fileId].js",
     "sync": "python sync_library.py"
   },
   "engines": {
@@ -16,6 +15,7 @@
   "keywords": [
     "icse",
     "class-10",
+    "cloudflare-pages",
     "telegram-bot",
     "study-portal",
     "pdf-viewer"

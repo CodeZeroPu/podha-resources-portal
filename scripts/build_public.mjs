@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
  * Builds & synchronizes the Cloudflare Pages static bundle in ./public:
- *  - Copies index.html into ./public/index.html (and removes any legacy public/verify.html)
- *  - Writes a sanitized ./public/data/catalog.json (stripping any local paths or raw Telegram URLs)
+ *  - Copies index.html into ./public/index.html
+ *  - Generates/ensures public/_headers, public/_routes.json, and public/_redirects
+ *  - Removes legacy public/verify.html and public/data/reddit-releases.json if present
+ *  - Writes sanitized ./public/data/catalog.json (stripping any local paths or raw Telegram URLs)
  */
 
 import fs from 'node:fs';
@@ -14,6 +16,38 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const DATA_DIR = path.join(PUBLIC_DIR, 'data');
+
+const ROUTES_JSON = {
+  version: 1,
+  include: ['/api/*', '/healthz'],
+  exclude: []
+};
+
+const REDIRECTS_CONTENT = '/verify.html / 302\n/verify / 302\n';
+
+const HEADERS_CONTENT = `# Cloudflare Pages Edge Caching & Security Headers for ICSE PoDha
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  X-DNS-Prefetch-Control: off
+  Cross-Origin-Opener-Policy: same-origin
+
+/
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/index.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/data/catalog.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300, s-maxage=1800, stale-while-revalidate=86400
+
+/api/*
+  Cache-Control: no-store
+`;
 
 function sanitizePublicFallbackUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
@@ -59,22 +93,33 @@ function sanitizeCatalogTree(obj) {
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
+// Sync index.html into public/
 const indexSrc = path.join(ROOT_DIR, 'index.html');
-const indexDest = path.join(PUBLIC_DIR, 'index.html');
 if (fs.existsSync(indexSrc)) {
-  fs.copyFileSync(indexSrc, indexDest);
+  fs.copyFileSync(indexSrc, path.join(PUBLIC_DIR, 'index.html'));
 }
 
-const legacyPublicVerify = path.join(PUBLIC_DIR, 'verify.html');
-if (fs.existsSync(legacyPublicVerify)) {
-  fs.rmSync(legacyPublicVerify, { force: true });
+// Write Cloudflare Pages edge routing, redirect, and header rules
+fs.writeFileSync(path.join(PUBLIC_DIR, '_routes.json'), JSON.stringify(ROUTES_JSON, null, 2) + '\n', 'utf8');
+fs.writeFileSync(path.join(PUBLIC_DIR, '_redirects'), REDIRECTS_CONTENT, 'utf8');
+fs.writeFileSync(path.join(PUBLIC_DIR, '_headers'), HEADERS_CONTENT, 'utf8');
+
+// Clean up removed legacy artifacts if present
+for (const obsoletePath of [
+  path.join(PUBLIC_DIR, 'verify.html'),
+  path.join(DATA_DIR, 'reddit-releases.json')
+]) {
+  if (fs.existsSync(obsoletePath)) {
+    fs.rmSync(obsoletePath, { force: true });
+  }
 }
 
+// Write sanitized catalog JSON for static edge delivery
 const rawCatalogPath = path.join(ROOT_DIR, 'catalog.json');
 if (fs.existsSync(rawCatalogPath)) {
   const raw = JSON.parse(fs.readFileSync(rawCatalogPath, 'utf8'));
   const sanitized = sanitizeCatalogTree(raw);
-  fs.writeFileSync(path.join(DATA_DIR, 'catalog.json'), JSON.stringify(sanitized, null, 2), 'utf8');
+  fs.writeFileSync(path.join(DATA_DIR, 'catalog.json'), JSON.stringify(sanitized, null, 2) + '\n', 'utf8');
 }
 
-console.log('[build_public] Synced public/index.html and sanitized public/data/catalog.json');
+console.log('[build_public] Built public/ (index.html, _headers, _redirects, _routes.json, data/catalog.json)');

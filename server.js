@@ -5,7 +5,6 @@
  *  - GET /healthz            : Live health & configuration status (zero secrets exposed)
  *  - GET /api/config         : Public non-secret client configuration
  *  - GET /api/youtube-search : 24h server-cached ICSE video search (YouTube Data API v3 + curated fallback)
- *  - GET /api/reddit-releases: Cached r/ICSE study-material releases feed
  *  - GET /api/files          : Sanitized flattened catalog list for search & browsing
  *  - GET /api/stream/:fileId : Direct streaming proxy for Telegram PDFs (rate-limited + same-origin protected)
  *  - GET /api/resolve/:fileId: Resolves Telegram file metadata (rate-limited + same-origin protected)
@@ -49,7 +48,6 @@ const PORT = Number(process.env.PORT) || 3000;
 const BASE_URL = (process.env.BASE_URL || '').replace(/\/+$/, '');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const CATALOG_PATH = path.join(__dirname, 'catalog.json');
-const REDDIT_RELEASES_PATH = path.join(PUBLIC_DIR, 'data', 'reddit-releases.json');
 const SERVER_STARTED_AT = Date.now();
 
 // Optional YouTube Data API v3 Key (server-side only; falls back to curated ICSE catalog when unset or quota exceeded)
@@ -58,7 +56,7 @@ const YOUTUBE_API_KEY = (process.env.YOUTUBE_API_KEY || '').trim();
 // Telegram Bot Configuration (Kept secure on backend via environment variables, never hardcoded)
 const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || process.env.BOT_TOKEN || '').trim();
 const TELEGRAM_CHANNEL_ID = (process.env.TELEGRAM_CHANNEL_ID || process.env.CHAT_ID || '').trim();
-const TELEGRAM_CHANNEL_LINK = (process.env.TELEGRAM_CHANNEL_LINK || '').trim() || deriveTelegramChannelLink(TELEGRAM_CHANNEL_ID);
+const TELEGRAM_CHANNEL_LINK = (process.env.TELEGRAM_CHANNEL_URL || process.env.TELEGRAM_CHANNEL_LINK || '').trim() || deriveTelegramChannelLink(TELEGRAM_CHANNEL_ID);
 
 function deriveTelegramChannelLink(channelId) {
   if (!channelId) return '';
@@ -932,7 +930,9 @@ const server = http.createServer((req, res) => {
   if (pathname === '/healthz' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
+      ok: true,
       status: 'ok',
+      runtime: 'node-local',
       service: 'icse-podha-portal',
       uptimeSeconds: Math.floor((Date.now() - SERVER_STARTED_AT) / 1000),
       timestamp: new Date().toISOString(),
@@ -1133,27 +1133,6 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/reddit-releases (Edge-cacheable r/ICSE study feed) ---
-  if (pathname === '/api/reddit-releases' && req.method === 'GET') {
-    try {
-      if (fs.existsSync(REDDIT_RELEASES_PATH)) {
-        const rawFeed = fs.readFileSync(REDDIT_RELEASES_PATH, 'utf8');
-        res.writeHead(200, {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'public, max-age=300, stale-while-revalidate=1800'
-        });
-        res.end(rawFeed);
-        return;
-      }
-    } catch (_) {}
-    res.writeHead(200, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'public, max-age=60'
-    });
-    res.end(JSON.stringify({ subreddit: 'r/ICSE', updatedAt: null, count: 0, items: [] }));
-    return;
-  }
-
   // --- API: GET /api/files (Sanitized catalog metadata for edge-speed search & browsing) ---
   if (pathname === '/api/files' && req.method === 'GET') {
     const catalog = readCatalog();
@@ -1313,7 +1292,6 @@ if (require.main === module) {
     console.log(`❤️  Health Check        : ${displayUrl}/healthz`);
     console.log(`📡 Live API Files      : ${displayUrl}/api/files`);
     console.log(`🎬 YouTube Search API  : ${displayUrl}/api/youtube-search?q=physics`);
-    console.log(`📰 r/ICSE Releases     : ${displayUrl}/data/reddit-releases.json`);
     console.log(`⚡ Secure Stream Proxy : ${displayUrl}/api/stream/:fileId`);
     console.log(`📊 Catalog Statistics  : ${displayUrl}/api/stats`);
     console.log(`======================================================\n`);
