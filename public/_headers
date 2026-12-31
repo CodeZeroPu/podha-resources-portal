@@ -14,9 +14,6 @@
 /index.html
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 
-/verify.html
-  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
-
 /data/reddit-releases.json
   Content-Type: application/json; charset=utf-8
   Cache-Control: public, max-age=300, s-maxage=600, stale-while-revalidate=1800

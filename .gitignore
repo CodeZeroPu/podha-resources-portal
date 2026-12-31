@@ -22,3 +22,4 @@ local_*.py
 local_*.js
 *.local.*
 Irodov_Selected_Questions.pdf
+podha api.txt

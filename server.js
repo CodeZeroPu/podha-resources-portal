@@ -4,17 +4,13 @@
  * Provides:
  *  - GET /healthz            : Live health & configuration status (zero secrets exposed)
  *  - GET /api/config         : Public non-secret client configuration
- *  - GET /api/youtube-search : Server-cached ICSE video search (YouTube Data API v3 + curated fallback)
+ *  - GET /api/youtube-search : 24h server-cached ICSE video search (YouTube Data API v3 + curated fallback)
  *  - GET /api/reddit-releases: Cached r/ICSE study-material releases feed
  *  - GET /api/files          : Sanitized flattened catalog list for search & browsing
- *  - GET /api/stream/:fileId : Secure streaming proxy for Telegram PDFs (verified session required)
- *  - GET /api/resolve/:fileId: Resolves Telegram file metadata (verified session required)
+ *  - GET /api/stream/:fileId : Direct streaming proxy for Telegram PDFs (rate-limited + same-origin protected)
+ *  - GET /api/resolve/:fileId: Resolves Telegram file metadata (rate-limited + same-origin protected)
  *  - GET /api/catalog        : Sanitized hierarchical catalog from catalog.json
  *  - GET /api/stats          : Summary statistics (total files, folders, subjects)
- *  - GET /api/shorten-url    : Issues signed verification nonce cookie & ShrinkMe redirect URL (fails closed)
- *  - POST /api/verify/complete : Validates signed nonce/token & issues 24h HttpOnly access session cookie
- *  - GET /api/verify/status  : Checks whether current HttpOnly access session cookie is valid
- *  - POST /api/verify/logout : Clears HttpOnly verification/session cookies
  *  - POST /api/files         : Ingest new files uploaded via Telegram bot in real-time
  *  - Static file serving     : Separated static frontend assets from ./public/ (Cloudflare Pages ready)
  */
@@ -23,8 +19,6 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
-const url = require('url');
-const crypto = require('crypto');
 
 // Load local .env file if present (zero-dependency loader; production uses platform env vars)
 (function loadLocalEnv() {
@@ -58,11 +52,7 @@ const CATALOG_PATH = path.join(__dirname, 'catalog.json');
 const REDDIT_RELEASES_PATH = path.join(PUBLIC_DIR, 'data', 'reddit-releases.json');
 const SERVER_STARTED_AT = Date.now();
 
-// ShrinkMe API Token & Verification Monetization Configuration (set via environment variables)
-const SHRINKME_API_TOKEN = (process.env.SHRINKME_API_TOKEN || '').trim();
-const SHRINKME_SHORTENED_URL = (process.env.SHRINKME_SHORTENED_URL || '').trim();
-
-// Optional YouTube Data API v3 Key (server-side only; falls back to curated ICSE catalog when unset)
+// Optional YouTube Data API v3 Key (server-side only; falls back to curated ICSE catalog when unset or quota exceeded)
 const YOUTUBE_API_KEY = (process.env.YOUTUBE_API_KEY || '').trim();
 
 // Telegram Bot Configuration (Kept secure on backend via environment variables, never hardcoded)
@@ -99,20 +89,6 @@ const TRUST_PROXY_HOPS = Math.max(
     : 1
 );
 
-// Verification Handshake & Session Cookie Configuration
-const VERIFY_NONCE_COOKIE = 'podha_verify_nonce';
-const ACCESS_SESSION_COOKIE = 'podha_access';
-const VERIFY_NONCE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const ACCESS_SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-// Static shortlink mode delay: keeps fast legitimate users unlocked while blocking instant script bypasses
-// (API vtoken mode always enforces cryptographic signed vtoken strictly regardless of delay)
-const MIN_STATIC_VERIFY_DELAY_MS = Math.max(
-  0,
-  Number.isFinite(Number(process.env.VERIFICATION_MIN_DELAY_MS))
-    ? Number(process.env.VERIFICATION_MIN_DELAY_MS)
-    : 2000
-);
-
 // ============================================================================
 // ZERO-DEPENDENCY IN-MEMORY RATE LIMITER (Per-IP Sliding Window + Bounded Map)
 // ============================================================================
@@ -120,24 +96,6 @@ const RATE_LIMIT_BUCKETS = new Map();
 const MAX_RATE_LIMIT_ENTRIES = 10000;
 
 const RATE_LIMIT_POLICIES = {
-  shorten: {
-    key: 'shorten',
-    windowMs: 15 * 60 * 1000,
-    max: Math.max(1, Number(process.env.RATE_LIMIT_SHORTEN_MAX) || 15),
-    message: 'Too many verification link requests. Please wait a few minutes before retrying.'
-  },
-  verifyWrite: {
-    key: 'verify-write',
-    windowMs: 15 * 60 * 1000,
-    max: Math.max(1, Number(process.env.RATE_LIMIT_VERIFY_MAX) || 20),
-    message: 'Too many verification attempts. Please wait a few minutes before retrying.'
-  },
-  verifyStatus: {
-    key: 'verify-status',
-    windowMs: 15 * 60 * 1000,
-    max: Math.max(1, Number(process.env.RATE_LIMIT_VERIFY_STATUS_MAX) || 60),
-    message: 'Too many session status checks. Please slow down.'
-  },
   stream: {
     key: 'stream',
     windowMs: 5 * 60 * 1000,
@@ -359,73 +317,6 @@ function sanitizeCatalogTree(obj) {
   return clean;
 }
 
-const VERIFICATION_SECRET = (
-  (process.env.VERIFICATION_SECRET || '').trim() ||
-  (process.env.SESSION_SECRET || '').trim() ||
-  (TELEGRAM_BOT_TOKEN ? crypto.createHash('sha256').update(`podha-verify:${TELEGRAM_BOT_TOKEN}`).digest('hex') : '') ||
-  crypto.randomBytes(32).toString('hex')
-);
-
-const pendingVerificationNonces = new Map();
-
-function pruneExpiredNonces() {
-  const now = Date.now();
-  for (const [nonce, meta] of pendingVerificationNonces.entries()) {
-    if (!meta || meta.exp <= now) {
-      pendingVerificationNonces.delete(nonce);
-    }
-  }
-}
-
-function signSignedPayload(payloadObj) {
-  const encoded = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', VERIFICATION_SECRET).update(encoded).digest('base64url');
-  return `${encoded}.${sig}`;
-}
-
-function verifySignedPayload(token) {
-  if (!token || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [encoded, sig] = parts;
-  if (!encoded || !sig) return null;
-  const expected = crypto.createHmac('sha256', VERIFICATION_SECRET).update(encoded).digest('base64url');
-  const sigBuf = Buffer.from(sig, 'utf8');
-  const expBuf = Buffer.from(expected, 'utf8');
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-  try {
-    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
-    if (!payload || typeof payload !== 'object' || !payload.exp || payload.exp <= Date.now()) {
-      return null;
-    }
-    return payload;
-  } catch (_) {
-    return null;
-  }
-}
-
-function parseCookies(req) {
-  const header = req && req.headers && req.headers.cookie;
-  const result = {};
-  if (!header) return result;
-  for (const part of header.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx === -1) continue;
-    const key = part.slice(0, idx).trim();
-    const val = part.slice(idx + 1).trim();
-    if (key) {
-      try {
-        result[key] = decodeURIComponent(val);
-      } catch (_) {
-        result[key] = val;
-      }
-    }
-  }
-  return result;
-}
-
 function isSecureRequest(req) {
   if (TRUST_PROXY_HOPS > 0 && req && req.headers) {
     const protoHeader = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
@@ -434,76 +325,6 @@ function isSecureRequest(req) {
   if (req && req.socket && req.socket.encrypted) return true;
   if (BASE_URL && BASE_URL.toLowerCase().startsWith('https://')) return true;
   return false;
-}
-
-function buildCookieHeader(name, value, { maxAgeSeconds = 0, secure = false } = {}) {
-  const attrs = [
-    `${name}=${encodeURIComponent(value)}`,
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Lax',
-    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`
-  ];
-  if (secure) attrs.push('Secure');
-  return attrs.join('; ');
-}
-
-function getVerifiedSession(req) {
-  const cookies = parseCookies(req);
-  const raw = cookies[ACCESS_SESSION_COOKIE];
-  const payload = verifySignedPayload(raw);
-  if (!payload || payload.type !== 'access_session') return null;
-  return payload;
-}
-
-function isValidExternalShrinkMeUrl(candidateUrl, ownOrigin) {
-  if (!candidateUrl || typeof candidateUrl !== 'string') return false;
-  let parsed;
-  try {
-    parsed = new URL(candidateUrl.trim());
-  } catch (_) {
-    return false;
-  }
-  if (parsed.protocol !== 'https:') return false;
-  if (ownOrigin) {
-    try {
-      const own = new URL(ownOrigin);
-      if (parsed.hostname.toLowerCase() === own.hostname.toLowerCase()) return false;
-    } catch (_) {}
-  }
-  const host = parsed.hostname.toLowerCase();
-  const isShrinkMeHost = /^(?:[a-z0-9-]+\.)*(?:shrinkme\.[a-z]{2,}|shrinke\.me)$/i.test(host);
-  if (!isShrinkMeHost) return false;
-  if (!parsed.pathname || parsed.pathname === '/' || parsed.pathname.toLowerCase().includes('verify.html')) {
-    return false;
-  }
-  return true;
-}
-
-function shortenWithShrinkMeApi(returnUrl) {
-  return new Promise((resolve) => {
-    if (!SHRINKME_API_TOKEN || !returnUrl) {
-      return resolve('');
-    }
-    const endpoint = `https://shrinkme.io/api?api=${encodeURIComponent(SHRINKME_API_TOKEN)}&url=${encodeURIComponent(returnUrl)}`;
-    https.get(endpoint, (apiRes) => {
-      let body = '';
-      apiRes.on('data', chunk => { body += chunk; });
-      apiRes.on('end', () => {
-        try {
-          const parsed = JSON.parse(body);
-          const shortUrl = parsed && parsed.status === 'success' ? (parsed.shortenedUrl || '').trim() : '';
-          resolve(shortUrl);
-        } catch (err) {
-          console.warn('[ShrinkMe] Failed to parse API response:', err.message);
-          resolve('');
-        }
-      });
-    }).on('error', (err) => {
-      console.warn('[ShrinkMe] API request error:', err.message);
-      resolve('');
-    });
-  });
 }
 
 if (!TELEGRAM_BOT_TOKEN) {
@@ -798,11 +619,21 @@ const MIME_TYPES = {
 };
 
 // ============================================================================
-// SERVER-CACHED YOUTUBE VIDEO SEARCH + CURATED ICSE CLASS 10 FALLBACK CATALOG
+// SERVER-CACHED YOUTUBE VIDEO SEARCH (24H TTL FOR 100/DAY FREE QUOTA)
 // ============================================================================
 const youtubeSearchCache = new Map();
-const YOUTUBE_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
-const MAX_YOUTUBE_CACHE_ENTRIES = 250;
+const youtubeInFlight = new Map();
+const YOUTUBE_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const YOUTUBE_QUOTA_FALLBACK_TTL_MS = 15 * 60 * 1000; // 15 minutes when quota/upstream errors occur
+const MAX_YOUTUBE_CACHE_ENTRIES = 1000;
+
+function normalizeYoutubeQuery(rawQuery) {
+  return String(rawQuery || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .slice(0, 100);
+}
 
 const CURATED_ICSE_VIDEOS = [
   {
@@ -943,12 +774,12 @@ function searchCuratedIcseVideos(rawQuery) {
   return scored.slice(0, 9).map(entry => formatVideoCard(entry.video));
 }
 
-function fetchYoutubeApiSearch(rawQuery) {
+function fetchYoutubeApiSearch(normalizedQuery) {
   return new Promise((resolve, reject) => {
     if (!YOUTUBE_API_KEY) {
       return resolve(null);
     }
-    const cleanQ = String(rawQuery || '').trim();
+    const cleanQ = normalizeYoutubeQuery(normalizedQuery);
     const scopedQ = cleanQ
       ? (/icse/i.test(cleanQ) ? cleanQ : `ICSE Class 10 ${cleanQ}`)
       : 'ICSE Class 10 one shot revision';
@@ -962,7 +793,16 @@ function fetchYoutubeApiSearch(rawQuery) {
       apiRes.on('data', chunk => { body += chunk; });
       apiRes.on('end', () => {
         if (apiRes.statusCode !== 200) {
-          return reject(new Error(`YouTube API status ${apiRes.statusCode}`));
+          let reason = '';
+          try {
+            const errJson = JSON.parse(body);
+            reason = (errJson && errJson.error && errJson.error.errors && errJson.error.errors[0] && errJson.error.errors[0].reason) || '';
+          } catch (_) {}
+          const err = new Error(`YouTube API status ${apiRes.statusCode}${reason ? ` (${reason})` : ''}`);
+          err.statusCode = apiRes.statusCode;
+          err.reason = reason;
+          err.isQuotaError = apiRes.statusCode === 403 || /quota|limit/i.test(reason);
+          return reject(err);
         }
         try {
           const parsed = JSON.parse(body);
@@ -973,7 +813,7 @@ function fetchYoutubeApiSearch(rawQuery) {
               videoId: it.id.videoId,
               title: it.snippet && it.snippet.title,
               channel: it.snippet && it.snippet.channelTitle,
-              subject: cleanQ || 'ICSE Class 10'
+              subject: cleanQ ? cleanQ.replace(/\b\w/g, c => c.toUpperCase()) : 'ICSE Class 10'
             }));
           resolve(cards);
         } catch (err) {
@@ -985,8 +825,8 @@ function fetchYoutubeApiSearch(rawQuery) {
 }
 
 async function resolveYoutubeSearch(rawQuery) {
-  const normalizedQ = String(rawQuery || '').trim().replace(/\s+/g, ' ').slice(0, 100);
-  const cacheKey = `${YOUTUBE_API_KEY ? 'api' : 'curated'}:${normalizedQ.toLowerCase()}`;
+  const normalizedQ = normalizeYoutubeQuery(rawQuery);
+  const cacheKey = `${YOUTUBE_API_KEY ? 'api' : 'curated'}:${normalizedQ}`;
   const now = Date.now();
 
   const cached = youtubeSearchCache.get(cacheKey);
@@ -994,33 +834,51 @@ async function resolveYoutubeSearch(rawQuery) {
     return { items: cached.items, source: cached.source, cached: true, query: normalizedQ };
   }
 
-  if (YOUTUBE_API_KEY) {
-    try {
-      const apiItems = await fetchYoutubeApiSearch(normalizedQ);
-      if (Array.isArray(apiItems) && apiItems.length > 0) {
-        if (youtubeSearchCache.size >= MAX_YOUTUBE_CACHE_ENTRIES) {
-          const oldestKey = youtubeSearchCache.keys().next().value;
-          if (oldestKey) youtubeSearchCache.delete(oldestKey);
-        }
-        youtubeSearchCache.set(cacheKey, {
-          items: apiItems,
-          source: 'youtube-api',
-          expiresAt: now + YOUTUBE_CACHE_TTL_MS
-        });
-        return { items: apiItems, source: 'youtube-api', cached: false, query: normalizedQ };
-      }
-    } catch (err) {
-      console.warn('[YouTubeSearch] Falling back to curated ICSE catalog:', sanitizeErrorMessage(err.message));
-    }
+  if (youtubeInFlight.has(cacheKey)) {
+    return youtubeInFlight.get(cacheKey);
   }
 
-  const curatedItems = searchCuratedIcseVideos(normalizedQ);
-  youtubeSearchCache.set(cacheKey, {
-    items: curatedItems,
-    source: 'curated-icse',
-    expiresAt: now + YOUTUBE_CACHE_TTL_MS
-  });
-  return { items: curatedItems, source: 'curated-icse', cached: false, query: normalizedQ };
+  const workPromise = (async () => {
+    if (YOUTUBE_API_KEY) {
+      try {
+        const apiItems = await fetchYoutubeApiSearch(normalizedQ);
+        if (Array.isArray(apiItems) && apiItems.length > 0) {
+          if (youtubeSearchCache.size >= MAX_YOUTUBE_CACHE_ENTRIES) {
+            const oldestKey = youtubeSearchCache.keys().next().value;
+            if (oldestKey) youtubeSearchCache.delete(oldestKey);
+          }
+          youtubeSearchCache.set(cacheKey, {
+            items: apiItems,
+            source: 'youtube-api',
+            expiresAt: Date.now() + YOUTUBE_CACHE_TTL_MS
+          });
+          return { items: apiItems, source: 'youtube-api', cached: false, query: normalizedQ };
+        }
+      } catch (err) {
+        console.warn('[YouTubeSearch] Falling back to curated ICSE catalog:', sanitizeErrorMessage(err.message));
+      }
+    }
+
+    const curatedItems = searchCuratedIcseVideos(normalizedQ);
+    const fallbackTtl = YOUTUBE_API_KEY ? YOUTUBE_QUOTA_FALLBACK_TTL_MS : YOUTUBE_CACHE_TTL_MS;
+    if (youtubeSearchCache.size >= MAX_YOUTUBE_CACHE_ENTRIES) {
+      const oldestKey = youtubeSearchCache.keys().next().value;
+      if (oldestKey) youtubeSearchCache.delete(oldestKey);
+    }
+    youtubeSearchCache.set(cacheKey, {
+      items: curatedItems,
+      source: 'curated-icse',
+      expiresAt: Date.now() + fallbackTtl
+    });
+    return { items: curatedItems, source: 'curated-icse', cached: false, query: normalizedQ };
+  })();
+
+  youtubeInFlight.set(cacheKey, workPromise);
+  try {
+    return await workPromise;
+  } finally {
+    youtubeInFlight.delete(cacheKey);
+  }
 }
 
 // Lightweight cached catalog count for fast, unthrottled /healthz responses
@@ -1082,7 +940,6 @@ const server = http.createServer((req, res) => {
       config: {
         telegramBotConfigured: Boolean(TELEGRAM_BOT_TOKEN),
         telegramChannelConfigured: Boolean(TELEGRAM_CHANNEL_ID),
-        shrinkmeConfigured: Boolean(SHRINKME_API_TOKEN || isValidExternalShrinkMeUrl(SHRINKME_SHORTENED_URL, BASE_URL)),
         youtubeApiConfigured: Boolean(YOUTUBE_API_KEY),
         baseUrlConfigured: Boolean(BASE_URL)
       }
@@ -1104,140 +961,19 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/verify/status (Checks HttpOnly signed session cookie) ---
-  if (pathname === '/api/verify/status' && req.method === 'GET') {
-    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.verifyStatus)) return;
-    const session = getVerifiedSession(req);
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    if (session) {
-      res.end(JSON.stringify({
-        verified: true,
-        verifiedAt: session.iat,
-        expiresAt: session.exp
-      }));
-    } else {
-      res.end(JSON.stringify({ verified: false }));
-    }
+  // --- LEGACY REDIRECT: /verify.html -> / (Ad-wall removed) ---
+  if (pathname === '/verify.html' || pathname === '/verify') {
+    res.writeHead(302, { 'Location': '/', 'Cache-Control': 'no-store' });
+    res.end();
     return;
   }
 
-  // --- API: POST /api/verify/complete (Validates server-issued nonce/token & grants 24h HttpOnly session) ---
-  if (pathname === '/api/verify/complete' && req.method === 'POST') {
-    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.verifyWrite)) return;
-    let body = '';
-    req.on('data', chunk => {
-      body += chunk;
-      if (body.length > 16 * 1024) req.destroy();
-    });
-    req.on('end', () => {
-      pruneExpiredNonces();
-      let parsedBody = {};
-      try {
-        parsedBody = body ? JSON.parse(body) : {};
-      } catch (_) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({ verified: false, error: 'INVALID_PAYLOAD', message: 'Invalid JSON payload.' }));
-        return;
-      }
-
-      const cookies = parseCookies(req);
-      const noncePayload = verifySignedPayload(cookies[VERIFY_NONCE_COOKIE]);
-      if (!noncePayload || noncePayload.type !== 'verify_nonce' || !noncePayload.nonce) {
-        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({
-          verified: false,
-          error: 'MISSING_OR_INVALID_NONCE',
-          message: 'No active verification handshake was found. Please click Start Verification and complete the ShrinkMe redirect.'
-        }));
-        return;
-      }
-
-      const record = pendingVerificationNonces.get(noncePayload.nonce);
-      if (!record || record.exp <= Date.now()) {
-        pendingVerificationNonces.delete(noncePayload.nonce);
-        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({
-          verified: false,
-          error: 'NONCE_EXPIRED_OR_USED',
-          message: 'This verification request has expired or was already used. Please start verification again.'
-        }));
-        return;
-      }
-
-      const vtoken = typeof parsedBody.vtoken === 'string' ? parsedBody.vtoken.trim() : '';
-      if (record.requiresUrlToken || vtoken) {
-        const returnPayload = verifySignedPayload(vtoken);
-        if (!returnPayload || returnPayload.type !== 'verify_return' || returnPayload.nonce !== noncePayload.nonce) {
-          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-          res.end(JSON.stringify({
-            verified: false,
-            error: 'INVALID_RETURN_TOKEN',
-            message: 'Verification return token is missing or invalid. Complete the ShrinkMe redirect to unlock access.'
-          }));
-          return;
-        }
-      } else {
-        const elapsedMs = Date.now() - record.issuedAt;
-        if (elapsedMs < MIN_STATIC_VERIFY_DELAY_MS) {
-          const waitMs = Math.max(0, MIN_STATIC_VERIFY_DELAY_MS - elapsedMs);
-          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-          res.end(JSON.stringify({
-            verified: false,
-            error: 'VERIFICATION_INCOMPLETE',
-            retryAfterMs: waitMs,
-            message: 'Please finish the external ShrinkMe redirect before returning to unlock access.'
-          }));
-          return;
-        }
-      }
-
-      // Consume one-time nonce and issue 24h HttpOnly signed access session cookie
-      pendingVerificationNonces.delete(noncePayload.nonce);
-      const now = Date.now();
-      const expiresAt = now + ACCESS_SESSION_TTL_MS;
-      const accessToken = signSignedPayload({ type: 'access_session', iat: now, exp: expiresAt });
-      const secure = isSecureRequest(req);
-
-      res.writeHead(200, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'Set-Cookie': [
-          buildCookieHeader(VERIFY_NONCE_COOKIE, '', { maxAgeSeconds: 0, secure }),
-          buildCookieHeader(ACCESS_SESSION_COOKIE, accessToken, { maxAgeSeconds: ACCESS_SESSION_TTL_MS / 1000, secure })
-        ]
-      });
-      res.end(JSON.stringify({ verified: true, verifiedAt: now, expiresAt }));
-    });
-    return;
-  }
-
-  // --- API: POST /api/verify/logout (Clears HttpOnly access session cookie) ---
-  if (pathname === '/api/verify/logout' && req.method === 'POST') {
-    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.verifyWrite)) return;
-    const secure = isSecureRequest(req);
-    res.writeHead(200, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'Set-Cookie': [
-        buildCookieHeader(ACCESS_SESSION_COOKIE, '', { maxAgeSeconds: 0, secure }),
-        buildCookieHeader(VERIFY_NONCE_COOKIE, '', { maxAgeSeconds: 0, secure })
-      ]
-    });
-    res.end(JSON.stringify({ success: true }));
-    return;
-  }
-
-  // --- API: GET /api/stream/:fileId (Live Telegram PDF Proxy - Verified Session + Same-Origin + Rate Limited) ---
+  // --- API: GET /api/stream/:fileId (Live Telegram PDF Proxy - Direct Open Access + Same-Origin + Rate Limited) ---
   if (pathname.startsWith('/api/stream') && req.method === 'GET') {
     if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.stream)) return;
     if (!isSameOriginMediaRequestAllowed(req)) {
       res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ error: 'CROSS_ORIGIN_BLOCKED', message: 'Cross-origin hotlinking to PDF streams is not permitted.' }));
-      return;
-    }
-    if (!getVerifiedSession(req)) {
-      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to stream study PDFs.' }));
       return;
     }
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
@@ -1296,17 +1032,12 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/resolve/:fileId (Metadata Resolver - Verified Session + Same-Origin + Rate Limited) ---
+  // --- API: GET /api/resolve/:fileId (Metadata Resolver - Direct Open Access + Same-Origin + Rate Limited) ---
   if (pathname.startsWith('/api/resolve') && req.method === 'GET') {
     if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.resolve)) return;
     if (!isSameOriginMediaRequestAllowed(req)) {
       res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ ok: false, error: 'CROSS_ORIGIN_BLOCKED', message: 'Cross-origin access to document resolver is not permitted.' }));
-      return;
-    }
-    if (!getVerifiedSession(req)) {
-      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ ok: false, error: 'VERIFICATION_REQUIRED', message: 'Complete 24-hour verification to resolve study PDFs.' }));
       return;
     }
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
@@ -1477,83 +1208,6 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/shorten-url (Issues signed verification nonce & external ShrinkMe URL; rate-limited & fails closed) ---
-  if (pathname === '/api/shorten-url' && req.method === 'GET') {
-    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.shorten)) return;
-    const origin = getEffectiveBaseUrl(req);
-    const hasStaticShrinkMe = isValidExternalShrinkMeUrl(SHRINKME_SHORTENED_URL, origin);
-    const hasShrinkMeApi = Boolean(SHRINKME_API_TOKEN && origin);
-
-    if (!hasShrinkMeApi && !hasStaticShrinkMe) {
-      res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({
-        success: false,
-        error: 'VERIFICATION_UNAVAILABLE',
-        message: 'Verification shortener is not configured on the server. Configure SHRINKME_API_TOKEN or a valid external SHRINKME_SHORTENED_URL.'
-      }));
-      return;
-    }
-
-    pruneExpiredNonces();
-    const nonce = crypto.randomBytes(16).toString('hex');
-    const issuedAt = Date.now();
-    const exp = issuedAt + VERIFY_NONCE_TTL_MS;
-    const secure = isSecureRequest(req);
-
-    const finishWithShortUrl = (shortenedUrl, requiresUrlToken) => {
-      if (!isValidExternalShrinkMeUrl(shortenedUrl, origin)) {
-        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({
-          success: false,
-          error: 'INVALID_SHORTENER_URL',
-          message: 'ShrinkMe did not return a valid external verification URL. Please try again shortly.'
-        }));
-        return;
-      }
-
-      pendingVerificationNonces.set(nonce, { issuedAt, exp, requiresUrlToken });
-      const nonceCookieVal = signSignedPayload({ type: 'verify_nonce', nonce, iat: issuedAt, exp, requiresUrlToken });
-
-      res.writeHead(200, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'Set-Cookie': buildCookieHeader(VERIFY_NONCE_COOKIE, nonceCookieVal, {
-          maxAgeSeconds: VERIFY_NONCE_TTL_MS / 1000,
-          secure
-        })
-      });
-      res.end(JSON.stringify({
-        success: true,
-        shortenedUrl,
-        isShortened: true,
-        mode: requiresUrlToken ? 'signed-api' : 'static-shortlink',
-        expiresAt: exp
-      }));
-    };
-
-    if (hasShrinkMeApi) {
-      const returnToken = signSignedPayload({ type: 'verify_return', nonce, iat: issuedAt, exp });
-      const verificationReturnUrl = `${origin}/verify.html?verified=true&vtoken=${encodeURIComponent(returnToken)}`;
-      shortenWithShrinkMeApi(verificationReturnUrl).then((apiShortUrl) => {
-        if (isValidExternalShrinkMeUrl(apiShortUrl, origin)) {
-          finishWithShortUrl(apiShortUrl, true);
-        } else if (hasStaticShrinkMe) {
-          finishWithShortUrl(SHRINKME_SHORTENED_URL, false);
-        } else {
-          res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-          res.end(JSON.stringify({
-            success: false,
-            error: 'SHORTENER_UPSTREAM_ERROR',
-            message: 'Unable to generate ShrinkMe verification link right now. Please retry in a moment.'
-          }));
-        }
-      });
-    } else {
-      finishWithShortUrl(SHRINKME_SHORTENED_URL, false);
-    }
-    return;
-  }
-
   // --- API: POST /api/files (Ingest from Telegram Bot - Rate Limited + Body Cap) ---
   if (pathname === '/api/files' && req.method === 'POST') {
     if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.ingest)) return;
@@ -1610,7 +1264,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Resolve strictly inside ./public (with safe fallback ONLY for index.html / verify.html at root)
+  // Resolve strictly inside ./public (with safe fallback ONLY for index.html at root)
   let filePath = path.resolve(PUBLIC_DIR, '.' + requestedPath);
   const relPublic = path.relative(PUBLIC_DIR, filePath);
   const isInsidePublic = !relPublic.startsWith('..') && !path.isAbsolute(relPublic);
@@ -1623,8 +1277,8 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (!fs.existsSync(filePath) && (requestedPath === '/index.html' || requestedPath === '/verify.html')) {
-    filePath = path.resolve(__dirname, '.' + requestedPath);
+  if (!fs.existsSync(filePath) && requestedPath === '/index.html') {
+    filePath = path.resolve(__dirname, './index.html');
   }
 
   fs.stat(filePath, (err, stats) => {
@@ -1676,16 +1330,15 @@ module.exports = {
   sanitizeErrorMessage,
   resolveTelegramFilePath,
   deriveTelegramChannelLink,
-  isValidExternalShrinkMeUrl,
   isSameOriginMediaRequestAllowed,
   applyRateLimit,
   RATE_LIMIT_BUCKETS,
   RATE_LIMIT_POLICIES,
+  YOUTUBE_CACHE_TTL_MS,
+  youtubeSearchCache,
+  normalizeYoutubeQuery,
   CURATED_ICSE_VIDEOS,
   searchCuratedIcseVideos,
   resolveYoutubeSearch,
-  signSignedPayload,
-  verifySignedPayload,
-  getVerifiedSession,
   BASE_URL
 };

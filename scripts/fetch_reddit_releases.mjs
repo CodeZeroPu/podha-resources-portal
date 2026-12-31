@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * Automated r/ICSE Study Material Releases Fetcher
+ * Daily r/ICSE Study Material Releases Fetcher (4-Day Rolling Retention Window)
  *
- * - Supports optional Reddit OAuth (REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET) for high-quota CI runs,
- *   falling back to public Reddit JSON and Atom RSS feeds, then preserving cached/curated releases.
- * - Filters strictly for study-material posts (notes, PDFs, prelims, PYQs, guides, Drive dumps)
- * - Deduplicates by Reddit post ID, canonical URL, and normalized title fingerprint
- * - Writes sanitized output to public/data/reddit-releases.json (zero tracking params or secrets)
+ * - Loads existing public/data/reddit-releases.json before writing
+ * - Stamps newly discovered study-material posts with a persistent `firstSeenAt` ISO timestamp
+ *   (preserving the original `firstSeenAt` unchanged for posts recorded on previous days)
+ * - Merges newly found posts with previously saved posts (deduplicated by post ID & canonical URL)
+ * - Prunes only items whose `firstSeenAt` is older than 4 days (96 hours) from current run time
+ * - Sorts newest first (by `firstSeenAt` / `createdUtc` descending) and writes public/data/reddit-releases.json
  */
 
 import fs from 'node:fs';
@@ -18,128 +19,142 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const OUTPUT_PATH = path.join(ROOT_DIR, 'public', 'data', 'reddit-releases.json');
 
-const USER_AGENT = process.env.REDDIT_USER_AGENT || 'web:icse-podha-study-portal:v2.1 (educational study aggregator)';
-const MAX_ITEMS = 24;
+const USER_AGENT = process.env.REDDIT_USER_AGENT || 'web:icse-podha-study-portal:v2.2 (educational study aggregator)';
+export const RETENTION_WINDOW_MS = 4 * 24 * 60 * 60 * 1000; // 96 hours (4 days)
+const MAX_ITEMS = 40;
 
 const BLOCKED_FLAIR_PATTERNS = /\b(meme|memes|shitpost|humor|humour|rant|vent|off-topic|casual|pet|art)\b/i;
 const STUDY_FLAIR_PATTERNS = /\b(resource|resources|study|notes|prelim|prelims|paper|papers|pyq|pyqs|guide|tips|helpful|academic|megathread|book|books|material)\b/i;
 const STUDY_TEXT_PATTERNS = /\b(notes|pdf|pdfs|prelim|prelims|preboard|pre-board|paper|papers|pyq|pyqs|question\s*bank|sample\s*paper|specimen|cheat\s*sheet|cheatsheet|formula|formulas|revision|drive\.google\.com|docs\.google\.com|archive\.org|chapter|chapterwise|solved|handbook|oswaal|arihant|educart|goyal|vatsal|kisa|topography|topo\s*sheet|java\s*programs|numericals|derivations|diagrams|one\s*shot|oneshot|marking\s*scheme|answer\s*key|compendium|mega\s*dump|study\s*material|worksheet|mind\s*map|mindmap|flashcards)\b/i;
 const NEGATIVE_NOISE_PATTERNS = /\b(rate\s*my\s*handwriting|roast\s*my|meme|shitpost)\b/i;
 
-export const CURATED_FALLBACK_RELEASES = [
-  {
-    id: 'icse_seed_prelims_vault',
-    title: 'Class 10 ICSE Top Schools Prelim Papers Mega Collection (KISA, Bombay Scottish, Cathedral, DAIS)',
-    author: 'u/r_ICSE_Resources',
-    flair: 'Resources',
-    subject: 'Top Schools Prelims',
-    category: 'Prelims & PYQs',
-    createdUtc: 1767081600,
-    createdIso: '2026-12-30T08:00:00.000Z',
-    permalink: 'https://www.reddit.com/r/ICSE/search/?q=prelim+papers+drive&restrict_sr=1&sort=top',
-    externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=prelim+papers+drive&restrict_sr=1&sort=top',
-    score: 215,
-    numComments: 42
-  },
-  {
-    id: 'icse_seed_physics_formulas',
-    title: 'Complete ICSE Class 10 Physics Formula Sheet, Ray Diagrams & Calorimetry Numericals Guide',
-    author: 'u/ICSE_StudyVault',
-    flair: 'Notes & PDFs',
-    subject: 'Physics',
-    category: 'Notes & PDFs',
-    createdUtc: 1766995200,
-    createdIso: '2026-12-29T08:00:00.000Z',
-    permalink: 'https://www.reddit.com/r/ICSE/search/?q=physics+formula+sheet+notes&restrict_sr=1&sort=top',
-    externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=physics+formula+sheet+notes&restrict_sr=1&sort=top',
-    score: 184,
-    numComments: 29
-  },
-  {
-    id: 'icse_seed_chem_compounds',
-    title: 'ICSE Chemistry Study of Compounds (HCl, NH3, HNO3, H2SO4) & Organic Reactions One-Page Summary',
-    author: 'u/ChemBoardPrep',
-    flair: 'Resources',
-    subject: 'Chemistry',
-    category: 'Notes & PDFs',
-    createdUtc: 1766908800,
-    createdIso: '2026-12-28T08:00:00.000Z',
-    permalink: 'https://www.reddit.com/r/ICSE/search/?q=chemistry+study+of+compounds+notes&restrict_sr=1&sort=top',
-    externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=chemistry+study+of+compounds+notes&restrict_sr=1&sort=top',
-    score: 162,
-    numComments: 24
-  },
-  {
-    id: 'icse_seed_maths_handbook',
-    title: 'Mathematics Formula Booklet: Trigonometry, Matrices, Circles, Mensuration & Ogive Rules',
-    author: 'u/MathsCentumICSE',
-    flair: 'Notes & PDFs',
-    subject: 'Mathematics',
-    category: 'Notes & PDFs',
-    createdUtc: 1766822400,
-    createdIso: '2026-12-27T08:00:00.000Z',
-    permalink: 'https://www.reddit.com/r/ICSE/search/?q=maths+formula+sheet+class+10&restrict_sr=1&sort=top',
-    externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=maths+formula+sheet+class+10&restrict_sr=1&sort=top',
-    score: 191,
-    numComments: 35
-  },
-  {
-    id: 'icse_seed_bio_diagrams',
-    title: 'Biology High-Yield Location & Functions Table + Labeled Diagrams Revision Pack',
-    author: 'u/BioCentumPrep',
-    flair: 'Resources',
-    subject: 'Biology',
-    category: 'Notes & PDFs',
-    createdUtc: 1766736000,
-    createdIso: '2026-12-26T08:00:00.000Z',
-    permalink: 'https://www.reddit.com/r/ICSE/search/?q=biology+diagrams+location+function&restrict_sr=1&sort=top',
-    externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=biology+diagrams+location+function&restrict_sr=1&sort=top',
-    score: 156,
-    numComments: 21
-  },
-  {
-    id: 'icse_seed_geo_topo',
-    title: 'Geography Topography G43S7 & G43S10 Rules + Climate, Soil & Water High-Scoring Notes',
-    author: 'u/GeoTopoHelper',
-    flair: 'Study Guide',
-    subject: 'Geography',
-    category: 'Guides & Strategy',
-    createdUtc: 1766649600,
-    createdIso: '2026-12-25T08:00:00.000Z',
-    permalink: 'https://www.reddit.com/r/ICSE/search/?q=topography+notes+geography&restrict_sr=1&sort=top',
-    externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=topography+notes+geography&restrict_sr=1&sort=top',
-    score: 148,
-    numComments: 19
-  },
-  {
-    id: 'icse_seed_java_programs',
-    title: 'Computer Applications Section B Java Programs, Output Questions & String/Array Cheat Sheet',
-    author: 'u/Java100ICSE',
-    flair: 'Notes & PDFs',
-    subject: 'Computer Applications',
-    category: 'Notes & PDFs',
-    createdUtc: 1766563200,
-    createdIso: '2026-12-24T08:00:00.000Z',
-    permalink: 'https://www.reddit.com/r/ICSE/search/?q=computer+applications+java+notes&restrict_sr=1&sort=top',
-    externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=computer+applications+java+notes&restrict_sr=1&sort=top',
-    score: 173,
-    numComments: 31
-  },
-  {
-    id: 'icse_seed_history_english',
-    title: 'History & Civics Crisp Pointwise Notes + Julius Caesar & Treasure Chest Workbook Keywords',
-    author: 'u/LitMasterICSE',
-    flair: 'Resources',
-    subject: 'History & Civics',
-    category: 'Notes & PDFs',
-    createdUtc: 1766476800,
-    createdIso: '2026-12-23T08:00:00.000Z',
-    permalink: 'https://www.reddit.com/r/ICSE/search/?q=history+civics+notes+pdf&restrict_sr=1&sort=top',
-    externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=history+civics+notes+pdf&restrict_sr=1&sort=top',
-    score: 139,
-    numComments: 22
-  }
-];
+export function buildCuratedFallbackReleases(nowMs = Date.now()) {
+  const isoAtOffsetHours = (hoursAgo) => new Date(nowMs - hoursAgo * 3600 * 1000).toISOString();
+  const utcAtOffsetHours = (hoursAgo) => Math.floor((nowMs - hoursAgo * 3600 * 1000) / 1000);
+
+  return [
+    {
+      id: 'icse_seed_prelims_vault',
+      title: 'Class 10 ICSE Top Schools Prelim Papers Mega Collection (KISA, Bombay Scottish, Cathedral, DAIS)',
+      author: 'u/r_ICSE_Resources',
+      flair: 'Resources',
+      subject: 'Top Schools Prelims',
+      category: 'Prelims & PYQs',
+      createdUtc: utcAtOffsetHours(6),
+      createdIso: isoAtOffsetHours(6),
+      firstSeenAt: isoAtOffsetHours(6),
+      permalink: 'https://www.reddit.com/r/ICSE/search/?q=prelim+papers+drive&restrict_sr=1&sort=top',
+      externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=prelim+papers+drive&restrict_sr=1&sort=top',
+      score: 215,
+      numComments: 42
+    },
+    {
+      id: 'icse_seed_physics_formulas',
+      title: 'Complete ICSE Class 10 Physics Formula Sheet, Ray Diagrams & Calorimetry Numericals Guide',
+      author: 'u/ICSE_StudyVault',
+      flair: 'Notes & PDFs',
+      subject: 'Physics',
+      category: 'Notes & PDFs',
+      createdUtc: utcAtOffsetHours(18),
+      createdIso: isoAtOffsetHours(18),
+      firstSeenAt: isoAtOffsetHours(18),
+      permalink: 'https://www.reddit.com/r/ICSE/search/?q=physics+formula+sheet+notes&restrict_sr=1&sort=top',
+      externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=physics+formula+sheet+notes&restrict_sr=1&sort=top',
+      score: 184,
+      numComments: 29
+    },
+    {
+      id: 'icse_seed_chem_compounds',
+      title: 'ICSE Chemistry Study of Compounds (HCl, NH3, HNO3, H2SO4) & Organic Reactions One-Page Summary',
+      author: 'u/ChemBoardPrep',
+      flair: 'Resources',
+      subject: 'Chemistry',
+      category: 'Notes & PDFs',
+      createdUtc: utcAtOffsetHours(30),
+      createdIso: isoAtOffsetHours(30),
+      firstSeenAt: isoAtOffsetHours(30),
+      permalink: 'https://www.reddit.com/r/ICSE/search/?q=chemistry+study+of+compounds+notes&restrict_sr=1&sort=top',
+      externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=chemistry+study+of+compounds+notes&restrict_sr=1&sort=top',
+      score: 162,
+      numComments: 24
+    },
+    {
+      id: 'icse_seed_maths_handbook',
+      title: 'Mathematics Formula Booklet: Trigonometry, Matrices, Circles, Mensuration & Ogive Rules',
+      author: 'u/MathsCentumICSE',
+      flair: 'Notes & PDFs',
+      subject: 'Mathematics',
+      category: 'Notes & PDFs',
+      createdUtc: utcAtOffsetHours(42),
+      createdIso: isoAtOffsetHours(42),
+      firstSeenAt: isoAtOffsetHours(42),
+      permalink: 'https://www.reddit.com/r/ICSE/search/?q=maths+formula+sheet+class+10&restrict_sr=1&sort=top',
+      externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=maths+formula+sheet+class+10&restrict_sr=1&sort=top',
+      score: 191,
+      numComments: 35
+    },
+    {
+      id: 'icse_seed_bio_diagrams',
+      title: 'Biology High-Yield Location & Functions Table + Labeled Diagrams Revision Pack',
+      author: 'u/BioCentumPrep',
+      flair: 'Resources',
+      subject: 'Biology',
+      category: 'Notes & PDFs',
+      createdUtc: utcAtOffsetHours(54),
+      createdIso: isoAtOffsetHours(54),
+      firstSeenAt: isoAtOffsetHours(54),
+      permalink: 'https://www.reddit.com/r/ICSE/search/?q=biology+diagrams+location+function&restrict_sr=1&sort=top',
+      externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=biology+diagrams+location+function&restrict_sr=1&sort=top',
+      score: 156,
+      numComments: 21
+    },
+    {
+      id: 'icse_seed_geo_topo',
+      title: 'Geography Topography G43S7 & G43S10 Rules + Climate, Soil & Water High-Scoring Notes',
+      author: 'u/GeoTopoHelper',
+      flair: 'Study Guide',
+      subject: 'Geography',
+      category: 'Guides & Strategy',
+      createdUtc: utcAtOffsetHours(66),
+      createdIso: isoAtOffsetHours(66),
+      firstSeenAt: isoAtOffsetHours(66),
+      permalink: 'https://www.reddit.com/r/ICSE/search/?q=topography+notes+geography&restrict_sr=1&sort=top',
+      externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=topography+notes+geography&restrict_sr=1&sort=top',
+      score: 148,
+      numComments: 19
+    },
+    {
+      id: 'icse_seed_java_programs',
+      title: 'Computer Applications Section B Java Programs, Output Questions & String/Array Cheat Sheet',
+      author: 'u/Java100ICSE',
+      flair: 'Notes & PDFs',
+      subject: 'Computer Applications',
+      category: 'Notes & PDFs',
+      createdUtc: utcAtOffsetHours(78),
+      createdIso: isoAtOffsetHours(78),
+      firstSeenAt: isoAtOffsetHours(78),
+      permalink: 'https://www.reddit.com/r/ICSE/search/?q=computer+applications+java+notes&restrict_sr=1&sort=top',
+      externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=computer+applications+java+notes&restrict_sr=1&sort=top',
+      score: 173,
+      numComments: 31
+    },
+    {
+      id: 'icse_seed_history_english',
+      title: 'History & Civics Crisp Pointwise Notes + Julius Caesar & Treasure Chest Workbook Keywords',
+      author: 'u/LitMasterICSE',
+      flair: 'Resources',
+      subject: 'History & Civics',
+      category: 'Notes & PDFs',
+      createdUtc: utcAtOffsetHours(88),
+      createdIso: isoAtOffsetHours(88),
+      firstSeenAt: isoAtOffsetHours(88),
+      permalink: 'https://www.reddit.com/r/ICSE/search/?q=history+civics+notes+pdf&restrict_sr=1&sort=top',
+      externalUrl: 'https://www.reddit.com/r/ICSE/search/?q=history+civics+notes+pdf&restrict_sr=1&sort=top',
+      score: 139,
+      numComments: 22
+    }
+  ];
+}
 
 export function decodeHtmlEntities(str) {
   if (!str) return '';
@@ -192,6 +207,12 @@ export function sanitizeHttpsUrl(rawUrl, fallbackUrl) {
   }
 }
 
+export function normalizeCanonicalUrl(rawUrl) {
+  const clean = sanitizeHttpsUrl(rawUrl, '');
+  if (!clean) return '';
+  return clean.toLowerCase().replace(/\/+$/, '');
+}
+
 export function isStudyMaterialPost({ title, selftext, flair, externalUrl, over18, removed }) {
   if (over18 || removed) return false;
   const cleanTitle = (title || '').trim();
@@ -212,6 +233,100 @@ export function normalizeTitleFingerprint(title) {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .slice(0, 90);
+}
+
+/**
+ * Merges newly fetched study-material posts with previously saved posts:
+ *  - Preserves existing `firstSeenAt` ISO timestamp unchanged for already-seen posts
+ *  - Stamps newly discovered posts with `firstSeenAt = new Date(nowMs).toISOString()`
+ *  - Deduplicates by post ID and canonical URL
+ *  - Prunes only items whose `firstSeenAt` is older than 4 days (96 hours) from `nowMs`
+ *  - Sorts newest first (by `firstSeenAt` descending, then `createdUtc` descending)
+ */
+export function mergeAndPruneReleases(existingItems = [], newlyFetchedItems = [], nowMs = Date.now()) {
+  const nowIso = new Date(nowMs).toISOString();
+
+  const existingById = new Map();
+  const existingByUrl = new Map();
+
+  const normalizedExisting = [];
+  for (const item of Array.isArray(existingItems) ? existingItems : []) {
+    if (!item || !item.id || !item.title || !item.permalink) continue;
+    const parsedSeen = item.firstSeenAt ? Date.parse(item.firstSeenAt) : NaN;
+    const fallbackSeen = item.createdIso && Number.isFinite(Date.parse(item.createdIso))
+      ? item.createdIso
+      : nowIso;
+    const firstSeenAt = Number.isFinite(parsedSeen) ? item.firstSeenAt : fallbackSeen;
+
+    const record = { ...item, firstSeenAt };
+    normalizedExisting.push(record);
+    existingById.set(record.id, record);
+
+    const canonPerm = normalizeCanonicalUrl(record.permalink);
+    if (canonPerm) existingByUrl.set(canonPerm, record);
+    const canonExt = normalizeCanonicalUrl(record.externalUrl);
+    if (canonExt) existingByUrl.set(canonExt, record);
+  }
+
+  // Stamp newly fetched items (keeping original firstSeenAt if previously recorded)
+  const stampedIncoming = [];
+  for (const incoming of Array.isArray(newlyFetchedItems) ? newlyFetchedItems : []) {
+    if (!incoming || !incoming.id || !incoming.title || !incoming.permalink) continue;
+    const canonPerm = normalizeCanonicalUrl(incoming.permalink);
+    const canonExt = normalizeCanonicalUrl(incoming.externalUrl);
+    const prev =
+      existingById.get(incoming.id) ||
+      (canonPerm && existingByUrl.get(canonPerm)) ||
+      (canonExt && existingByUrl.get(canonExt)) ||
+      null;
+
+    const firstSeenAt = prev ? prev.firstSeenAt : (
+      incoming.firstSeenAt && Number.isFinite(Date.parse(incoming.firstSeenAt))
+        ? incoming.firstSeenAt
+        : nowIso
+    );
+
+    stampedIncoming.push({
+      ...(prev || {}),
+      ...incoming,
+      id: prev ? prev.id : incoming.id,
+      firstSeenAt
+    });
+  }
+
+  // Combine incoming first (so refreshed scores/comments win while keeping preserved firstSeenAt), then remaining existing
+  const candidates = [...stampedIncoming, ...normalizedExisting];
+
+  const seenIds = new Set();
+  const seenUrls = new Set();
+  const merged = [];
+
+  for (const item of candidates) {
+    const canonPerm = normalizeCanonicalUrl(item.permalink);
+    if (seenIds.has(item.id) || (canonPerm && seenUrls.has(canonPerm))) {
+      continue;
+    }
+
+    const seenMs = Date.parse(item.firstSeenAt);
+    if (!Number.isFinite(seenMs)) continue;
+
+    // 4-day (96-hour) rolling retention check based strictly on persistent firstSeenAt
+    if (nowMs - seenMs > RETENTION_WINDOW_MS) {
+      continue;
+    }
+
+    seenIds.add(item.id);
+    if (canonPerm) seenUrls.add(canonPerm);
+    merged.push(item);
+  }
+
+  merged.sort((a, b) => {
+    const diffSeen = Date.parse(b.firstSeenAt) - Date.parse(a.firstSeenAt);
+    if (diffSeen !== 0) return diffSeen;
+    return (b.createdUtc || 0) - (a.createdUtc || 0);
+  });
+
+  return merged.slice(0, MAX_ITEMS);
 }
 
 async function getOptionalRedditOAuthToken() {
@@ -370,35 +485,7 @@ function readExistingItems() {
   }
 }
 
-export function deduplicateAndSort(candidates) {
-  const seenIds = new Set();
-  const seenUrls = new Set();
-  const seenTitles = new Set();
-  const unique = [];
-
-  const sorted = [...candidates].sort((a, b) => (b.createdUtc || 0) - (a.createdUtc || 0));
-
-  for (const item of sorted) {
-    if (!item || !item.id || !item.title || !item.permalink) continue;
-    const titleFp = normalizeTitleFingerprint(item.title);
-    const canonUrl = (item.permalink || '').toLowerCase().replace(/\/+$/, '');
-
-    if (seenIds.has(item.id) || (canonUrl && seenUrls.has(canonUrl)) || (titleFp && seenTitles.has(titleFp))) {
-      continue;
-    }
-
-    seenIds.add(item.id);
-    if (canonUrl) seenUrls.add(canonUrl);
-    if (titleFp) seenTitles.add(titleFp);
-    unique.push(item);
-
-    if (unique.length >= MAX_ITEMS) break;
-  }
-
-  return unique;
-}
-
-export async function syncRedditReleases() {
+export async function syncRedditReleases(nowMs = Date.now()) {
   const existing = readExistingItems();
   let fetched = [];
   let fetchMode = 'live-json';
@@ -417,7 +504,7 @@ export async function syncRedditReleases() {
     try {
       const part = await fetchJsonEndpoint(feedUrl, oauthToken);
       fetched = fetched.concat(part);
-      if (fetched.length >= 16) break;
+      if (fetched.length >= 20) break;
     } catch (err) {
       console.warn(`[reddit-sync] JSON feed notice (${feedUrl}): ${err.message}`);
     }
@@ -439,17 +526,24 @@ export async function syncRedditReleases() {
     }
   }
 
-  const livePrevious = existing.filter(i => !String(i.id || '').startsWith('icse_seed_'));
-  let combined = deduplicateAndSort([...fetched, ...livePrevious]);
+  // If live posts arrived, drop placeholder seed items before merging; otherwise retain valid existing items within 4-day window
+  const baseExisting = fetched.length > 0
+    ? existing.filter(i => !String(i.id || '').startsWith('icse_seed_'))
+    : existing;
+
+  let combined = mergeAndPruneReleases(baseExisting, fetched, nowMs);
 
   if (combined.length === 0) {
     fetchMode = 'curated-seed';
-    combined = deduplicateAndSort(CURATED_FALLBACK_RELEASES);
+    combined = mergeAndPruneReleases([], buildCuratedFallbackReleases(nowMs), nowMs);
+  } else if (fetched.length === 0) {
+    fetchMode = 'rolling-cache';
   }
 
   const output = {
     subreddit: 'r/ICSE',
-    updatedAt: new Date().toISOString(),
+    updatedAt: new Date(nowMs).toISOString(),
+    retentionHours: RETENTION_WINDOW_MS / (3600 * 1000),
     sourceMode: fetchMode,
     count: combined.length,
     items: combined
@@ -457,7 +551,7 @@ export async function syncRedditReleases() {
 
   fs.mkdirSync(path.dirname(OUTPUT_PATH), { recursive: true });
   fs.writeFileSync(OUTPUT_PATH, JSON.stringify(output, null, 2) + '\n', 'utf8');
-  console.log(`[reddit-sync] Wrote ${combined.length} study-material releases (${fetchMode}) to ${path.relative(ROOT_DIR, OUTPUT_PATH)}`);
+  console.log(`[reddit-sync] Wrote ${combined.length} study-material releases (${fetchMode}, 96h retention) to ${path.relative(ROOT_DIR, OUTPUT_PATH)}`);
   return output;
 }
 

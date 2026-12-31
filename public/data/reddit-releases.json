@@ -1,8 +1,9 @@
 {
   "subreddit": "r/ICSE",
-  "updatedAt": "2026-12-31T04:30:14.430Z",
-  "sourceMode": "curated-seed",
-  "count": 8,
+  "updatedAt": "2026-12-31T05:14:54.081Z",
+  "retentionHours": 96,
+  "sourceMode": "rolling-cache",
+  "count": 4,
   "items": [
     {
       "id": "icse_seed_prelims_vault",
@@ -16,7 +17,8 @@
       "permalink": "https://www.reddit.com/r/ICSE/search/?q=prelim+papers+drive&restrict_sr=1&sort=top",
       "externalUrl": "https://www.reddit.com/r/ICSE/search/?q=prelim+papers+drive&restrict_sr=1&sort=top",
       "score": 215,
-      "numComments": 42
+      "numComments": 42,
+      "firstSeenAt": "2026-12-30T08:00:00.000Z"
     },
     {
       "id": "icse_seed_physics_formulas",
@@ -30,7 +32,8 @@
       "permalink": "https://www.reddit.com/r/ICSE/search/?q=physics+formula+sheet+notes&restrict_sr=1&sort=top",
       "externalUrl": "https://www.reddit.com/r/ICSE/search/?q=physics+formula+sheet+notes&restrict_sr=1&sort=top",
       "score": 184,
-      "numComments": 29
+      "numComments": 29,
+      "firstSeenAt": "2026-12-29T08:00:00.000Z"
     },
     {
       "id": "icse_seed_chem_compounds",
@@ -44,7 +47,8 @@
       "permalink": "https://www.reddit.com/r/ICSE/search/?q=chemistry+study+of+compounds+notes&restrict_sr=1&sort=top",
       "externalUrl": "https://www.reddit.com/r/ICSE/search/?q=chemistry+study+of+compounds+notes&restrict_sr=1&sort=top",
       "score": 162,
-      "numComments": 24
+      "numComments": 24,
+      "firstSeenAt": "2026-12-28T08:00:00.000Z"
     },
     {
       "id": "icse_seed_maths_handbook",
@@ -58,63 +62,8 @@
       "permalink": "https://www.reddit.com/r/ICSE/search/?q=maths+formula+sheet+class+10&restrict_sr=1&sort=top",
       "externalUrl": "https://www.reddit.com/r/ICSE/search/?q=maths+formula+sheet+class+10&restrict_sr=1&sort=top",
       "score": 191,
-      "numComments": 35
-    },
-    {
-      "id": "icse_seed_bio_diagrams",
-      "title": "Biology High-Yield Location & Functions Table + Labeled Diagrams Revision Pack",
-      "author": "u/BioCentumPrep",
-      "flair": "Resources",
-      "subject": "Biology",
-      "category": "Notes & PDFs",
-      "createdUtc": 1766736000,
-      "createdIso": "2026-12-26T08:00:00.000Z",
-      "permalink": "https://www.reddit.com/r/ICSE/search/?q=biology+diagrams+location+function&restrict_sr=1&sort=top",
-      "externalUrl": "https://www.reddit.com/r/ICSE/search/?q=biology+diagrams+location+function&restrict_sr=1&sort=top",
-      "score": 156,
-      "numComments": 21
-    },
-    {
-      "id": "icse_seed_geo_topo",
-      "title": "Geography Topography G43S7 & G43S10 Rules + Climate, Soil & Water High-Scoring Notes",
-      "author": "u/GeoTopoHelper",
-      "flair": "Study Guide",
-      "subject": "Geography",
-      "category": "Guides & Strategy",
-      "createdUtc": 1766649600,
-      "createdIso": "2026-12-25T08:00:00.000Z",
-      "permalink": "https://www.reddit.com/r/ICSE/search/?q=topography+notes+geography&restrict_sr=1&sort=top",
-      "externalUrl": "https://www.reddit.com/r/ICSE/search/?q=topography+notes+geography&restrict_sr=1&sort=top",
-      "score": 148,
-      "numComments": 19
-    },
-    {
-      "id": "icse_seed_java_programs",
-      "title": "Computer Applications Section B Java Programs, Output Questions & String/Array Cheat Sheet",
-      "author": "u/Java100ICSE",
-      "flair": "Notes & PDFs",
-      "subject": "Computer Applications",
-      "category": "Notes & PDFs",
-      "createdUtc": 1766563200,
-      "createdIso": "2026-12-24T08:00:00.000Z",
-      "permalink": "https://www.reddit.com/r/ICSE/search/?q=computer+applications+java+notes&restrict_sr=1&sort=top",
-      "externalUrl": "https://www.reddit.com/r/ICSE/search/?q=computer+applications+java+notes&restrict_sr=1&sort=top",
-      "score": 173,
-      "numComments": 31
-    },
-    {
-      "id": "icse_seed_history_english",
-      "title": "History & Civics Crisp Pointwise Notes + Julius Caesar & Treasure Chest Workbook Keywords",
-      "author": "u/LitMasterICSE",
-      "flair": "Resources",
-      "subject": "History & Civics",
-      "category": "Notes & PDFs",
-      "createdUtc": 1766476800,
-      "createdIso": "2026-12-23T08:00:00.000Z",
-      "permalink": "https://www.reddit.com/r/ICSE/search/?q=history+civics+notes+pdf&restrict_sr=1&sort=top",
-      "externalUrl": "https://www.reddit.com/r/ICSE/search/?q=history+civics+notes+pdf&restrict_sr=1&sort=top",
-      "score": 139,
-      "numComments": 22
+      "numComments": 35,
+      "firstSeenAt": "2026-12-27T08:00:00.000Z"
     }
   ]
 }

@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 /**
  * Builds & synchronizes the Cloudflare Pages static bundle in ./public:
- *  - Copies index.html and verify.html into ./public/
+ *  - Copies index.html into ./public/index.html (and removes any legacy public/verify.html)
  *  - Writes a sanitized ./public/data/catalog.json (stripping any local paths or raw Telegram URLs)
- *  - Ensures ./public/data/reddit-releases.json exists
  */
 
 import fs from 'node:fs';
@@ -60,12 +59,15 @@ function sanitizeCatalogTree(obj) {
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-for (const page of ['index.html', 'verify.html']) {
-  const src = path.join(ROOT_DIR, page);
-  const dest = path.join(PUBLIC_DIR, page);
-  if (fs.existsSync(src)) {
-    fs.copyFileSync(src, dest);
-  }
+const indexSrc = path.join(ROOT_DIR, 'index.html');
+const indexDest = path.join(PUBLIC_DIR, 'index.html');
+if (fs.existsSync(indexSrc)) {
+  fs.copyFileSync(indexSrc, indexDest);
+}
+
+const legacyPublicVerify = path.join(PUBLIC_DIR, 'verify.html');
+if (fs.existsSync(legacyPublicVerify)) {
+  fs.rmSync(legacyPublicVerify, { force: true });
 }
 
 const rawCatalogPath = path.join(ROOT_DIR, 'catalog.json');
@@ -75,4 +77,4 @@ if (fs.existsSync(rawCatalogPath)) {
   fs.writeFileSync(path.join(DATA_DIR, 'catalog.json'), JSON.stringify(sanitized, null, 2), 'utf8');
 }
 
-console.log('[build_public] Synced public/index.html, public/verify.html, and sanitized public/data/catalog.json');
+console.log('[build_public] Synced public/index.html and sanitized public/data/catalog.json');

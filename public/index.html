@@ -281,31 +281,32 @@
         </div>
       </div>
 
-      <!-- Navigation & Mode Switcher Tabs -->
+      <!-- Navigation Section Jump Pills -->
       <nav aria-label="Primary navigation" class="hidden md:flex items-center glass-subtle p-1 rounded-xl text-xs font-medium">
-        <button
-          id="tabDashboard"
-          onclick="switchTab('dashboard')"
+        <a
+          href="#redditReleasesSection"
+          class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/70 transition-all flex items-center gap-1.5"
+        >
+          <span>r/ICSE Releases</span>
+        </a>
+        <a
+          href="#youtubeSearchSection"
+          class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/70 transition-all flex items-center gap-1.5"
+        >
+          <span>Video Lectures</span>
+        </a>
+        <a
+          href="#pdfVaultSection"
           class="px-3.5 py-1.5 rounded-lg transition-all bg-slate-900 text-white shadow-sm flex items-center gap-1.5"
         >
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/>
           </svg>
-          Resource Vault
-        </button>
-        <button
-          id="tabVerification"
-          onclick="switchTab('verification')"
-          class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/70 transition-all flex items-center gap-1.5"
-        >
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
-          </svg>
-          Verification Portal
-        </button>
+          <span>PDF Vault</span>
+        </a>
       </nav>
 
-      <!-- Session Status, Theme Toggle & Quick Actions -->
+      <!-- Theme Toggle & Open Access Badge -->
       <div class="flex items-center gap-2 shrink-0">
         <!-- Light / Glass Toggle -->
         <button
@@ -324,37 +325,10 @@
           <span id="themeToggleLabel" class="hidden sm:inline">Glass</span>
         </button>
 
-        <!-- Verification Tutorial Modal Trigger -->
-        <button
-          onclick="openTutorialModal()"
-          title="Watch verification guide"
-          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl glass-subtle text-slate-700 hover:text-indigo-700 text-xs font-semibold transition"
-        >
-          <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-          </svg>
-          <span class="hidden lg:inline">Guide</span>
-        </button>
-
-        <!-- Live Session Status Badge -->
-        <div id="sessionBadge" class="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-amber-50/90 border border-amber-200/80 rounded-xl text-amber-700 text-xs font-semibold">
-          <span id="sessionBadgeDot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-          <span id="sessionTimerText">PDF Vault Locked</span>
+        <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-emerald-50/90 border border-emerald-200/80 rounded-xl text-emerald-700 text-xs font-semibold">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span>Instant Open Access</span>
         </div>
-
-        <!-- Lock / Unlock Portal Button -->
-        <button
-          id="sessionActionBtn"
-          onclick="handleSessionActionClick()"
-          title="Verify 24-hour access for PDF streaming"
-          class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-indigo-600 text-white px-3 py-1.5 rounded-xl border border-slate-900 text-xs font-semibold transition shadow-sm"
-        >
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
-          </svg>
-          <span id="sessionActionLabel" class="hidden sm:inline">Unlock PDFs</span>
-        </button>
       </div>
     </div>
   </header>
@@ -438,7 +412,7 @@
     </section>
 
     <!-- ==========================================
-         NEW RELEASES (r/ICSE) COMMUNITY STUDY FEED (NO SHRINKME GATE)
+         NEW RELEASES (r/ICSE) COMMUNITY STUDY FEED (DAILY 4-DAY ROLLING WINDOW)
          ========================================== -->
     <section id="redditReleasesSection" class="glass-panel rounded-3xl p-5 sm:p-6 space-y-4" aria-labelledby="redditSectionHeading">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -454,7 +428,7 @@
                 New Releases (r/ICSE)
               </h2>
               <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80">
-                Open Feed &bull; No Gate
+                Daily Sync &bull; 4-Day Window
               </span>
               <span id="redditUpdatedBadge" class="text-[11px] text-slate-400 font-medium"></span>
             </div>
@@ -553,34 +527,43 @@
           </div>
         </div>
 
-        <!-- Video Search Input -->
-        <div class="relative w-full lg:w-96 shrink-0">
-          <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-            <svg class="w-4 h-4 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-            </svg>
+        <!-- Explicit Video Search Form (Fires only on Submit / Enter / Subject Chip to protect 100/day quota) -->
+        <form id="youtubeSearchForm" onsubmit="submitYoutubeSearch(event)" class="flex items-center gap-2 w-full lg:w-[27rem] shrink-0">
+          <div class="relative flex-1">
+            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+              <svg class="w-4 h-4 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+              </svg>
+            </div>
+            <input
+              type="text"
+              id="youtubeSearchInput"
+              oninput="updateYoutubeInputControls(this.value)"
+              placeholder="Search topic (press Enter or click Search)..."
+              class="w-full pl-10 pr-8 py-2.5 bg-white/85 border border-slate-200/90 rounded-xl text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/25 focus:border-rose-400 transition shadow-sm"
+              autocomplete="off"
+            >
+            <button
+              id="clearYoutubeSearchBtn"
+              type="button"
+              onclick="clearYoutubeSearch()"
+              class="hidden absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-700"
+              title="Reset video search"
+              aria-label="Reset video search"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+              </svg>
+            </button>
           </div>
-          <input
-            type="text"
-            id="youtubeSearchInput"
-            oninput="handleYoutubeSearchInput(this.value)"
-            placeholder="Search ICSE videos (e.g., calorimetry, topography, java)..."
-            class="w-full pl-10 pr-9 py-2.5 bg-white/85 border border-slate-200/90 rounded-xl text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/25 focus:border-rose-400 transition shadow-sm"
-            autocomplete="off"
-          >
           <button
-            id="clearYoutubeSearchBtn"
-            type="button"
-            onclick="clearYoutubeSearch()"
-            class="hidden absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700"
-            title="Clear video search"
-            aria-label="Clear video search"
+            type="submit"
+            id="youtubeSearchSubmitBtn"
+            class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-rose-600 text-white text-xs font-semibold transition shadow-sm shrink-0"
           >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-            </svg>
+            Search
           </button>
-        </div>
+        </form>
       </div>
 
       <!-- Quick Video Topic Chips -->
@@ -646,7 +629,7 @@
     </section>
 
     <!-- Smart Search Bar, Collection Tabs, Subject Chips & Chapter Filter -->
-    <section class="space-y-4 glass-panel rounded-2xl p-4 sm:p-6">
+    <section id="pdfVaultSection" class="space-y-4 glass-panel rounded-2xl p-4 sm:p-6">
       <!-- Top Row: Search Input + Chapter Filter Dropdown -->
       <div class="flex flex-col md:flex-row gap-3">
         <!-- Instant Search Box -->
@@ -926,88 +909,6 @@
       </div>
     </div>
   </main>
-
-  <!-- ==========================================
-       VERIFICATION & TUTORIAL MODAL (YouTube Embed + Step Indicators)
-       ========================================== -->
-  <div
-    id="tutorialModal"
-    onclick="if (event.target === this) closeTutorialModal()"
-    class="fixed inset-0 z-50 hidden flex items-center justify-center glass-modal-backdrop p-4"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="tutorialModalHeading"
-  >
-    <div class="glass-modal w-full max-w-2xl rounded-3xl overflow-hidden">
-      <div class="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between gap-3">
-        <div>
-          <span class="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Quick Walkthrough</span>
-          <h2 id="tutorialModalHeading" class="text-lg font-bold text-slate-900">How Verification &amp; 24-Hour Access Works</h2>
-        </div>
-        <button
-          onclick="closeTutorialModal()"
-          class="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 transition"
-          title="Close (Esc)"
-          aria-label="Close tutorial modal"
-        >
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-          </svg>
-        </button>
-      </div>
-
-      <div class="p-6 space-y-5 max-h-[82vh] overflow-y-auto custom-scrollbar">
-        <!-- Clear 3-Step Indicators -->
-        <ol class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <li class="glass-subtle rounded-2xl p-3.5 flex items-start gap-3">
-            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">1</span>
-            <div>
-              <div class="text-xs font-bold text-slate-900">Open Verification</div>
-              <p class="text-[11px] text-slate-600 mt-0.5">Visit the Verification Portal when your 24h session ends.</p>
-            </div>
-          </li>
-          <li class="glass-subtle rounded-2xl p-3.5 flex items-start gap-3">
-            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">2</span>
-            <div>
-              <div class="text-xs font-bold text-slate-900">Complete Short Task</div>
-              <p class="text-[11px] text-slate-600 mt-0.5">Follow the verification redirect shown in the video below.</p>
-            </div>
-          </li>
-          <li class="glass-subtle rounded-2xl p-3.5 flex items-start gap-3">
-            <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center shrink-0">3</span>
-            <div>
-              <div class="text-xs font-bold text-slate-900">Unlock 24h Vault</div>
-              <p class="text-[11px] text-slate-600 mt-0.5">Automatic return grants full access to all ICSE PDFs.</p>
-            </div>
-          </li>
-        </ol>
-
-        <!-- Responsive 16:9 YouTube Embed Slot -->
-        <div class="relative w-full aspect-video rounded-2xl overflow-hidden border border-slate-200/90 bg-slate-100 shadow-md">
-          <iframe
-            id="tutorialVideoFrame"
-            src="about:blank"
-            title="How to Verify Access to ICSE PoDha Resources"
-            class="absolute inset-0 w-full h-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowfullscreen
-          ></iframe>
-        </div>
-
-        <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-          <p class="text-xs text-slate-500">
-            Tip: Press <kbd class="px-1.5 py-0.5 bg-white border border-slate-200 rounded font-mono text-[10px]">Esc</kbd> anytime to close this window.
-          </p>
-          <button
-            onclick="closeTutorialModal()"
-            class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold transition"
-          >
-            Got it, Back to Vault
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
 
   <!-- ==========================================
        SECURE CANVAS-BASED PDF VIEWER MODAL
@@ -1299,7 +1200,6 @@
     // ========================================================
     // 1. PUBLIC CONFIGURATION (NO TOKENS OR HARDCODED HOSTS)
     // ========================================================
-    const TUTORIAL_YOUTUBE_VIDEO_ID = 'S1kHYEkfALU';
     const CONFIGURED_API_ORIGIN = (
       (document.querySelector('meta[name="podha-api-origin"]') || {}).content || ''
     ).trim().replace(/\/+$/, '');
@@ -1315,8 +1215,7 @@
     const STORAGE_KEYS = {
       THEME: 'podha_theme_mode',
       BOOKMARKS: 'podha_bookmarked_pdfs',
-      RECENT: 'podha_recent_pdfs',
-      EXPIRY: 'podha_resources_expiry'
+      RECENT: 'podha_recent_pdfs'
     };
 
     let PUBLIC_CONFIG = {
@@ -1389,140 +1288,6 @@
         toast.classList.add('opacity-0', 'translate-y-2');
         toast.classList.remove('opacity-100', 'translate-y-0');
       }, 2200);
-    }
-
-    // ========================================================
-    // 4. SESSION VERIFICATION STATE (GATES PDF STREAMING ONLY; FEED & SEARCH ARE OPEN)
-    // ========================================================
-    let SERVER_SESSION_EXPIRY = null;
-    let IS_SESSION_VERIFIED = false;
-
-    function updateSessionBadgeUI() {
-      const badge = document.getElementById('sessionBadge');
-      const dot = document.getElementById('sessionBadgeDot');
-      const badgeText = document.getElementById('sessionTimerText');
-      const actionBtn = document.getElementById('sessionActionBtn');
-      const actionLabel = document.getElementById('sessionActionLabel');
-
-      if (IS_SESSION_VERIFIED && SERVER_SESSION_EXPIRY && SERVER_SESSION_EXPIRY > Date.now()) {
-        const remainingMs = SERVER_SESSION_EXPIRY - Date.now();
-        const totalMinutes = Math.floor(remainingMs / (1000 * 60));
-        const hours = Math.floor(totalMinutes / 60);
-        const minutes = totalMinutes % 60;
-
-        if (badge) {
-          badge.className = 'hidden sm:flex items-center gap-2 px-3 py-1.5 bg-emerald-50/90 border border-emerald-200/80 rounded-xl text-emerald-700 text-xs font-semibold';
-        }
-        if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
-        if (badgeText) badgeText.innerText = `${hours}h ${minutes}m left`;
-        if (actionBtn) {
-          actionBtn.className = 'inline-flex items-center gap-1.5 bg-white/80 hover:bg-rose-50 text-slate-700 hover:text-rose-700 px-3 py-1.5 rounded-xl border border-slate-200/90 hover:border-rose-200 text-xs font-semibold transition';
-          actionBtn.title = 'End session and lock PDF streaming';
-        }
-        if (actionLabel) actionLabel.innerText = 'Lock';
-      } else {
-        IS_SESSION_VERIFIED = false;
-        if (badge) {
-          badge.className = 'hidden sm:flex items-center gap-2 px-3 py-1.5 bg-amber-50/90 border border-amber-200/80 rounded-xl text-amber-700 text-xs font-semibold';
-        }
-        if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
-        if (badgeText) badgeText.innerText = 'PDF Vault Locked';
-        if (actionBtn) {
-          actionBtn.className = 'inline-flex items-center gap-1.5 bg-slate-900 hover:bg-indigo-600 text-white px-3 py-1.5 rounded-xl border border-slate-900 text-xs font-semibold transition shadow-sm';
-          actionBtn.title = 'Verify 24-hour access for PDF streaming';
-        }
-        if (actionLabel) actionLabel.innerText = 'Unlock PDFs';
-      }
-    }
-
-    function bounceToVerification() {
-      IS_SESSION_VERIFIED = false;
-      SERVER_SESSION_EXPIRY = null;
-      try {
-        localStorage.removeItem(STORAGE_KEYS.EXPIRY);
-      } catch (_) {}
-      window.location.href = 'verify.html';
-    }
-
-    async function verifyServerSession() {
-      if (!API_BASE) {
-        const expiry = Number(localStorage.getItem(STORAGE_KEYS.EXPIRY) || 0);
-        IS_SESSION_VERIFIED = Boolean(expiry && Date.now() < expiry);
-        SERVER_SESSION_EXPIRY = IS_SESSION_VERIFIED ? expiry : null;
-        updateSessionBadgeUI();
-        return IS_SESSION_VERIFIED;
-      }
-
-      try {
-        const res = await fetch(`${API_BASE}/api/verify/status`, {
-          method: 'GET',
-          credentials: FETCH_CREDENTIALS,
-          cache: 'no-store'
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data && data.verified === true && data.expiresAt) {
-          IS_SESSION_VERIFIED = true;
-          SERVER_SESSION_EXPIRY = Number(data.expiresAt);
-          localStorage.setItem(STORAGE_KEYS.EXPIRY, String(data.expiresAt));
-          updateSessionBadgeUI();
-          return true;
-        }
-      } catch (_) {}
-
-      IS_SESSION_VERIFIED = false;
-      SERVER_SESSION_EXPIRY = null;
-      try {
-        localStorage.removeItem(STORAGE_KEYS.EXPIRY);
-      } catch (_) {}
-      updateSessionBadgeUI();
-      return false;
-    }
-
-    function updateSessionTimer() {
-      if (IS_SESSION_VERIFIED && SERVER_SESSION_EXPIRY && Date.now() >= SERVER_SESSION_EXPIRY) {
-        IS_SESSION_VERIFIED = false;
-        SERVER_SESSION_EXPIRY = null;
-        try {
-          localStorage.removeItem(STORAGE_KEYS.EXPIRY);
-        } catch (_) {}
-      }
-      updateSessionBadgeUI();
-    }
-
-    function handleSessionActionClick() {
-      if (IS_SESSION_VERIFIED) {
-        lockSession();
-      } else {
-        window.location.href = 'verify.html';
-      }
-    }
-
-    async function lockSession() {
-      IS_SESSION_VERIFIED = false;
-      SERVER_SESSION_EXPIRY = null;
-      try {
-        localStorage.removeItem(STORAGE_KEYS.EXPIRY);
-      } catch (_) {}
-      if (API_BASE) {
-        try {
-          await fetch(`${API_BASE}/api/verify/logout`, {
-            method: 'POST',
-            credentials: FETCH_CREDENTIALS,
-            cache: 'no-store'
-          });
-        } catch (_) {}
-      }
-      updateSessionBadgeUI();
-      showToast('PDF Vault locked');
-    }
-
-    function switchTab(tab) {
-      if (tab === 'verification') {
-        window.location.href = 'verify.html';
-      } else {
-        const dashboard = document.getElementById('dashboardView');
-        if (dashboard) dashboard.classList.remove('hidden');
-      }
     }
 
     // ========================================================
@@ -2275,33 +2040,7 @@
     }
 
     // ========================================================
-    // 10. TUTORIAL MODAL CONTROLLER
-    // ========================================================
-    function openTutorialModal() {
-      const modal = document.getElementById('tutorialModal');
-      const iframe = document.getElementById('tutorialVideoFrame');
-      if (!modal) return;
-      if (iframe) {
-        iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(TUTORIAL_YOUTUBE_VIDEO_ID)}?rel=0`;
-      }
-      modal.classList.remove('hidden');
-      document.body.classList.add('overflow-hidden');
-    }
-
-    function closeTutorialModal() {
-      const modal = document.getElementById('tutorialModal');
-      const iframe = document.getElementById('tutorialVideoFrame');
-      if (!modal) return;
-      modal.classList.add('hidden');
-      if (iframe) iframe.src = 'about:blank';
-      const viewerModal = document.getElementById('secureViewerModal');
-      if (!viewerModal || viewerModal.classList.contains('hidden')) {
-        document.body.classList.remove('overflow-hidden');
-      }
-    }
-
-    // ========================================================
-    // 11. SECURE CANVAS PDF VIEWER
+    // 10. SECURE CANVAS PDF VIEWER (INSTANT ZERO-GATE STREAMING)
     // ========================================================
     let currentPdfDoc = null;
     let currentPdfPage = 1;
@@ -2390,15 +2129,6 @@
     }
 
     async function openSecureViewer(fileId, title, folder, subject) {
-      // Enforce ShrinkMe 24h verification gate strictly when opening protected Vault PDFs
-      if (!IS_SESSION_VERIFIED) {
-        const verifiedNow = await verifyServerSession();
-        if (!verifiedNow) {
-          bounceToVerification();
-          return;
-        }
-      }
-
       const modal = document.getElementById('secureViewerModal');
       const titleEl = document.getElementById('viewerModalTitle');
       const fileIdBadge = document.getElementById('viewerFileIdBadge');
@@ -2440,10 +2170,6 @@
             const resolveRes = await fetch(`${API_BASE}/api/resolve/${encodeURIComponent(fileId)}`, {
               credentials: FETCH_CREDENTIALS
             });
-            if (resolveRes.status === 401) {
-              bounceToVerification();
-              return;
-            }
             const data = await resolveRes.json().catch(() => ({}));
             if (resolveRes.status === 429) {
               showFallbackViewer(
@@ -2683,14 +2409,11 @@
       if (fallbackContainer) fallbackContainer.classList.add('hidden');
       if (largeFileContainer) largeFileContainer.classList.add('hidden');
       currentPdfDoc = null;
-      const tutorialModal = document.getElementById('tutorialModal');
-      if (!tutorialModal || tutorialModal.classList.contains('hidden')) {
-        document.body.classList.remove('overflow-hidden');
-      }
+      document.body.classList.remove('overflow-hidden');
     }
 
     // ========================================================
-    // 11B. AUTOMATED r/ICSE NEW RELEASES FEED (NO SHRINKME GATE)
+    // 11B. AUTOMATED r/ICSE NEW RELEASES FEED (4-DAY ROLLING WINDOW)
     // ========================================================
     let REDDIT_RELEASES = [];
     let activeRedditCategory = 'all';
@@ -2773,7 +2496,10 @@
         const card = document.createElement('article');
         card.className = 'glass-card rounded-2xl p-4 flex flex-col justify-between gap-3';
 
-        const createdMs = item.createdUtc ? Number(item.createdUtc) * 1000 : Date.parse(item.createdIso || '');
+        const seenMs = item.firstSeenAt ? Date.parse(item.firstSeenAt) : NaN;
+        const createdMs = Number.isFinite(seenMs)
+          ? seenMs
+          : (item.createdUtc ? Number(item.createdUtc) * 1000 : Date.parse(item.createdIso || ''));
         const relTime = Number.isFinite(createdMs) ? formatRelativeTime(createdMs) : 'Recent';
         const targetHref = (item.externalUrl && /^https?:\/\//i.test(item.externalUrl))
           ? item.externalUrl
@@ -2831,44 +2557,43 @@
       { videoId: 'V-RO5dFTaf4', title: 'Julius Caesar Act 3 Complete Explanation & Scene Analysis | ICSE Class 10 English', channel: 'ICSE Class 9 & 10', subject: 'English' }
     ];
 
-    let youtubeDebounceTimer = null;
-
     function buildVideoPosterFallbackSvg(subjectText) {
       const safeSubj = String(subjectText || 'ICSE Lecture').replace(/[^A-Za-z0-9 &]/g, '').slice(0, 22);
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270" viewBox="0 0 480 270"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#e0e7ff"/><stop offset="100%" stop-color="#fae8ff"/></linearGradient></defs><rect width="480" height="270" fill="url(#g)"/><circle cx="240" cy="122" r="30" fill="#0f172a" fill-opacity="0.85"/><polygon points="233,109 233,135 255,122" fill="#ffffff"/><text x="240" y="185" text-anchor="middle" font-family="Inter,sans-serif" font-size="16" font-weight="700" fill="#1e293b">${safeSubj}</text></svg>`;
       return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
     }
 
-    function handleYoutubeSearchInput(val) {
+    function normalizeClientYoutubeQuery(val) {
+      return String(val || '').trim().replace(/\s+/g, ' ');
+    }
+
+    // Updates clear button & active chip highlight ONLY — never triggers network requests on keystrokes
+    function updateYoutubeInputControls(val) {
+      const cleanVal = normalizeClientYoutubeQuery(val);
       const clearBtn = document.getElementById('clearYoutubeSearchBtn');
-      if (clearBtn) clearBtn.classList.toggle('hidden', !String(val || '').trim());
+      if (clearBtn) clearBtn.classList.toggle('hidden', !cleanVal);
 
       document.querySelectorAll('.yt-topic-chip').forEach(btn => {
-        const matches = btn.getAttribute('data-yttopic').toLowerCase() === String(val || '').trim().toLowerCase();
+        const matches = btn.getAttribute('data-yttopic').toLowerCase() === cleanVal.toLowerCase();
         btn.className = matches
           ? 'yt-topic-chip px-3 py-1 rounded-xl bg-slate-900 text-white font-semibold whitespace-nowrap transition'
           : 'yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition';
       });
+    }
 
-      clearTimeout(youtubeDebounceTimer);
-      youtubeDebounceTimer = setTimeout(() => {
-        executeYoutubeSearch(val);
-      }, 220);
+    // Explicit form submit handler (Search button click or Enter key press)
+    function submitYoutubeSearch(event) {
+      if (event) event.preventDefault();
+      const input = document.getElementById('youtubeSearchInput');
+      const query = normalizeClientYoutubeQuery(input ? input.value : '');
+      updateYoutubeInputControls(query);
+      executeYoutubeSearch(query);
     }
 
     function selectYoutubeTopic(topic) {
       const input = document.getElementById('youtubeSearchInput');
       if (input) input.value = topic;
-      const clearBtn = document.getElementById('clearYoutubeSearchBtn');
-      if (clearBtn) clearBtn.classList.toggle('hidden', !topic);
-
-      document.querySelectorAll('.yt-topic-chip').forEach(btn => {
-        const isActive = btn.getAttribute('data-yttopic') === topic;
-        btn.className = isActive
-          ? 'yt-topic-chip px-3 py-1 rounded-xl bg-slate-900 text-white font-semibold whitespace-nowrap transition'
-          : 'yt-topic-chip px-3 py-1 rounded-xl bg-white/80 text-slate-700 border border-slate-200/80 hover:border-rose-300 whitespace-nowrap transition';
-      });
-
+      updateYoutubeInputControls(topic);
       executeYoutubeSearch(topic);
     }
 
@@ -3039,40 +2764,35 @@
       // Load saved bookmarks & recent files
       loadSavedLibraryState();
 
-      // Load r/ICSE feed, YouTube lectures, and study catalog immediately (no ShrinkMe gate on browsing)
+      // Clean up any legacy verification expiry key from localStorage
+      try {
+        localStorage.removeItem('podha_resources_expiry');
+        localStorage.removeItem('podha_resources_verified_at');
+      } catch (_) {}
+
+      // Load r/ICSE feed, YouTube lectures, and study catalog immediately with zero ad-wall
       loadPublicConfig();
       loadRedditReleases();
       executeYoutubeSearch('');
       fetchLiveCatalog();
-
-      // Check server-verified 24h PDF streaming session status in parallel
-      await verifyServerSession();
-      setInterval(updateSessionTimer, 30000);
 
       // Global Keyboard Shortcuts ('/' focus search, 'Esc' close modals, arrows for PDF pages)
       document.addEventListener('keydown', (e) => {
         const tag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
         const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
         const viewerModal = document.getElementById('secureViewerModal');
-        const tutorialModal = document.getElementById('tutorialModal');
         const viewerOpen = viewerModal && !viewerModal.classList.contains('hidden');
-        const tutorialOpen = tutorialModal && !tutorialModal.classList.contains('hidden');
 
         // '/' to focus search
-        if (e.key === '/' && !isTyping && !viewerOpen && !tutorialOpen) {
+        if (e.key === '/' && !isTyping && !viewerOpen) {
           e.preventDefault();
           const searchInput = document.getElementById('searchInput');
           if (searchInput) searchInput.focus();
           return;
         }
 
-        // 'Esc' to close open modals or clear/blur search
+        // 'Esc' to close viewer modal or clear/blur search
         if (e.key === 'Escape') {
-          if (tutorialOpen) {
-            e.preventDefault();
-            closeTutorialModal();
-            return;
-          }
           if (viewerOpen) {
             e.preventDefault();
             closeSecureViewer();
