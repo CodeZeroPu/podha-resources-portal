@@ -685,6 +685,8 @@ const MIME_TYPES = {
   '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -1342,6 +1344,29 @@ const server = http.createServer((req, res) => {
   };
 
   const normalizedRoutePath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+
+  // Fixed-path static SEO assets (/robots.txt and /sitemap.xml)
+  if ((normalizedRoutePath === '/robots.txt' || normalizedRoutePath === '/sitemap.xml') && req.method === 'GET') {
+    const seoFilename = normalizedRoutePath === '/robots.txt' ? 'robots.txt' : 'sitemap.xml';
+    const seoContentType = seoFilename === 'robots.txt'
+      ? 'text/plain; charset=utf-8'
+      : 'application/xml; charset=utf-8';
+    const publicSeoPath = path.join(PUBLIC_DIR, seoFilename);
+    const rootSeoPath = path.join(__dirname, seoFilename);
+    const resolvedSeoPath = fs.existsSync(publicSeoPath) ? publicSeoPath : rootSeoPath;
+    if (!fs.existsSync(resolvedSeoPath)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('404 Not Found');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': seoContentType,
+      'Cache-Control': 'public, max-age=300, s-maxage=3600'
+    });
+    fs.createReadStream(resolvedSeoPath).pipe(res);
+    return;
+  }
+
   const requestedPath = STATIC_PAGE_ROUTES[normalizedRoutePath] || pathname;
 
   // Serve sanitized catalog JSON at both /data/catalog.json and legacy /catalog.json

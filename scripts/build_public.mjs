@@ -31,6 +31,7 @@ const HTML_PAGES = [
 ];
 
 const ASSET_DIRS = ['css', 'js', 'vendor'];
+const SEO_ROOT_FILES = ['robots.txt', 'sitemap.xml'];
 
 const ROUTES_JSON = {
   version: 1,
@@ -117,6 +118,14 @@ const HEADERS_CONTENT = `# Cloudflare Pages Edge Caching & Security Headers for 
   Content-Type: application/json; charset=utf-8
   Cache-Control: public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800
 
+/robots.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300, s-maxage=3600
+
+/sitemap.xml
+  Content-Type: application/xml; charset=utf-8
+  Cache-Control: public, max-age=300, s-maxage=3600
+
 /api/*
   Cache-Control: no-store
 `;
@@ -193,6 +202,28 @@ for (const htmlFile of HTML_PAGES) {
   fs.copyFileSync(src, path.join(PUBLIC_DIR, htmlFile));
 }
 
+// Validate & sync robots.txt and sitemap.xml into public/
+for (const seoFile of SEO_ROOT_FILES) {
+  const src = path.join(ROOT_DIR, seoFile);
+  if (!fs.existsSync(src)) {
+    throw new Error(`[build_public] Missing required SEO file: ${seoFile}`);
+  }
+  const content = fs.readFileSync(src, 'utf8');
+  if (seoFile === 'robots.txt') {
+    if (!/Sitemap:\s*https:\/\/icse-podha\.pages\.dev\/sitemap\.xml/i.test(content)) {
+      throw new Error('[build_public] robots.txt is missing canonical Sitemap directive');
+    }
+  } else if (seoFile === 'sitemap.xml') {
+    if (!content.includes('<urlset') || !content.includes('</urlset>')) {
+      throw new Error('[build_public] sitemap.xml is missing <urlset> root element');
+    }
+    if (content.includes('/dashboard')) {
+      throw new Error('[build_public] sitemap.xml must not include /dashboard');
+    }
+  }
+  fs.copyFileSync(src, path.join(PUBLIC_DIR, seoFile));
+}
+
 // Sync css/ and js/ into public/css/ and public/js/
 const copiedAssets = [];
 for (const dir of ASSET_DIRS) {
@@ -236,5 +267,5 @@ if (fs.existsSync(syllabusSrc)) {
 }
 
 console.log(
-  `[build_public] Built public/ (${HTML_PAGES.length} HTML pages, ${copiedAssets.length} css/js/vendor assets, _headers, _redirects, _routes.json, data/catalog.json, data/icse_syllabus.json)`
+  `[build_public] Built public/ (${HTML_PAGES.length} HTML pages, ${copiedAssets.length} css/js/vendor assets, robots.txt, sitemap.xml, _headers, _redirects, _routes.json, data/catalog.json, data/icse_syllabus.json)`
 );
