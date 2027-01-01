@@ -222,15 +222,8 @@
       readLink.textContent = 'Read';
 
       const openLink = document.createElement('a');
-      if (file.isLargeFile && file.fallbackUrl) {
-        openLink.href = file.fallbackUrl;
-        openLink.target = '_blank';
-        openLink.rel = 'noopener noreferrer';
-        openLink.textContent = 'Open';
-      } else {
-        openLink.href = `/vault?file=${encodeURIComponent(file.fileId)}`;
-        openLink.textContent = 'Open PDF';
-      }
+      openLink.href = `/vault?file=${encodeURIComponent(file.fileId)}`;
+      openLink.textContent = 'Open PDF';
       openLink.className = 'lg-spring flex-1 inline-flex items-center justify-center min-h-[36px] px-3 rounded-xl btn-ink-primary text-xs font-semibold';
 
       actions.appendChild(readLink);

@@ -7,7 +7,6 @@ import {
   isSameOriginMediaRequestAllowed,
   isValidFileId,
   jsonResponse,
-  lookupLargeFallbackMirror,
   resolveSafeTelegramChannelUrl,
   resolveTelegramFileMeta,
   sanitizeErrorMessage
@@ -39,17 +38,7 @@ export async function onRequestGet(context) {
     );
   }
 
-  // Check if catalog specifies a 24/7 Internet Archive mirror for large (>20MB) files
-  const mirror = await lookupLargeFallbackMirror(fileId, request, env);
-  if (mirror && mirror.fallbackUrl) {
-    return jsonResponse(
-      { ok: true, isLargeFile: true, streamUrl: mirror.fallbackUrl },
-      200,
-      { 'Cross-Origin-Resource-Policy': 'same-origin' }
-    );
-  }
-
-  const botToken = String(env.TELEGRAM_BOT_TOKEN || '').trim();
+  const botToken = String(env.TELEGRAM_BOT_TOKEN || env.BOT_TOKEN || '').trim();
   if (!botToken) {
     return jsonResponse(
       { ok: false, error: 'SERVICE_UNAVAILABLE', message: 'Document storage service is not configured.' },
@@ -77,7 +66,7 @@ export async function onRequestGet(context) {
         {
           ok: false,
           error: 'FILE_TOO_LARGE',
-          message: 'File exceeds 20MB Telegram Bot API limit. Open directly in Telegram.',
+          message: 'File exceeds Telegram Bot API transfer limit. Open directly in Telegram.',
           fileId,
           fileSize: err.fileSize || null,
           telegramLink: resolveSafeTelegramChannelUrl(env)

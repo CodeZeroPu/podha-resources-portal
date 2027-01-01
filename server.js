@@ -97,7 +97,7 @@ const RATE_LIMIT_POLICIES = {
   stream: {
     key: 'stream',
     windowMs: 5 * 60 * 1000,
-    max: Math.max(1, Number(process.env.RATE_LIMIT_STREAM_MAX) || 45),
+    max: Math.max(1, Number(process.env.RATE_LIMIT_STREAM_MAX) || 600),
     message: 'Too many PDF stream requests. Please wait a moment before loading more pages.'
   },
   resolve: {
@@ -407,73 +407,73 @@ if (!TELEGRAM_CHANNEL_ID) {
   console.warn('[Config] WARNING: TELEGRAM_CHANNEL_ID is not set.');
 }
 
-// In-Memory Cache for Telegram File Paths (TTL: 50 minutes to stay fresh before Telegram's 1h expiry)
+// Bounded In-Memory Cache for Telegram File Metadata (15-min TTL so PDF.js Range chunks don't re-hit getFile)
 const filePathCache = new Map();
-const CACHE_TTL_MS = 50 * 60 * 1000;
+const fileMetaInFlight = new Map();
+const CACHE_TTL_MS = 15 * 60 * 1000;
+const NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_FILE_PATH_CACHE_ENTRIES = 500;
+
+function setBoundedFilePathCache(fileId, entry) {
+  if (filePathCache.size >= MAX_FILE_PATH_CACHE_ENTRIES && !filePathCache.has(fileId)) {
+    const oldestKey = filePathCache.keys().next().value;
+    if (oldestKey) filePathCache.delete(oldestKey);
+  }
+  filePathCache.set(fileId, entry);
+}
 
 /**
- * Resolves Telegram file_path by file_id with caching
+ * Resolves Telegram { filePath, fileSize } by file_id with bounded caching & in-flight deduplication.
+ * Only rejects with FILE_TOO_LARGE if Telegram's getFile API itself rejects with "file is too big".
  */
-function resolveTelegramFilePath(fileId) {
-  return new Promise((resolve, reject) => {
-    // Check cache
-    const cached = filePathCache.get(fileId);
-    if (cached && cached.expiresAt > Date.now()) {
-      if (cached.isTooLarge) {
-        const err = new Error('File exceeds 20MB Bot API limit. Please open directly in Telegram.');
-        err.code = 'FILE_TOO_LARGE';
-        err.fileId = fileId;
-        err.fileSize = cached.fileSize;
-        return reject(err);
-      }
-      return resolve(cached.filePath);
+function resolveTelegramFileMeta(fileId) {
+  const now = Date.now();
+  const cached = filePathCache.get(fileId);
+  if (cached && cached.expiresAt > now) {
+    if (cached.isTooLarge) {
+      const err = new Error('File exceeds Telegram Bot API transfer limit. Please open directly in Telegram.');
+      err.code = 'FILE_TOO_LARGE';
+      err.fileId = fileId;
+      err.fileSize = cached.fileSize || null;
+      return Promise.reject(err);
     }
+    return Promise.resolve(cached);
+  }
 
-    if (!TELEGRAM_BOT_TOKEN) {
-      return reject(new Error('Server misconfiguration: TELEGRAM_BOT_TOKEN environment variable is not set'));
-    }
+  if (!TELEGRAM_BOT_TOKEN) {
+    return Promise.reject(new Error('Server misconfiguration: TELEGRAM_BOT_TOKEN environment variable is not set'));
+  }
 
+  if (fileMetaInFlight.has(fileId)) {
+    return fileMetaInFlight.get(fileId);
+  }
+
+  const work = new Promise((resolve, reject) => {
     const apiUrl = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(fileId)}`;
     https.get(apiUrl, (res) => {
       let data = '';
-      res.on('data', chunk => data += chunk);
+      res.on('data', chunk => { data += chunk; });
       res.on('end', () => {
         try {
           const json = JSON.parse(data);
           if (json.ok && json.result && json.result.file_path) {
-            const filePath = json.result.file_path;
-            const fileSize = json.result.file_size;
-
-            // Enforce 20MB threshold (20,000,000 bytes)
-            if (fileSize && fileSize > 20000000) {
-              filePathCache.set(fileId, {
-                isTooLarge: true,
-                fileSize,
-                expiresAt: Date.now() + CACHE_TTL_MS
-              });
-              const err = new Error('File exceeds 20MB Bot API limit. Please open directly in Telegram.');
-              err.code = 'FILE_TOO_LARGE';
-              err.fileId = fileId;
-              err.fileSize = fileSize;
-              return reject(err);
-            }
-
-            filePathCache.set(fileId, {
-              filePath,
-              fileSize,
+            const entry = {
+              filePath: json.result.file_path,
+              fileSize: typeof json.result.file_size === 'number' ? json.result.file_size : null,
               isTooLarge: false,
               expiresAt: Date.now() + CACHE_TTL_MS
-            });
-            resolve(filePath);
+            };
+            setBoundedFilePathCache(fileId, entry);
+            resolve(entry);
           } else {
-            const description = json.description || '';
-            // Check if Telegram reported file is too big (400 Bad Request: file is too big)
-            if (description.toLowerCase().includes('file is too big') || (json.error_code === 400 && description.includes('too big'))) {
-              filePathCache.set(fileId, {
+            const description = String(json.description || '');
+            if (description.toLowerCase().includes('file is too big') || (json.error_code === 400 && description.toLowerCase().includes('too big'))) {
+              setBoundedFilePathCache(fileId, {
                 isTooLarge: true,
-                expiresAt: Date.now() + CACHE_TTL_MS
+                fileSize: null,
+                expiresAt: Date.now() + NEGATIVE_CACHE_TTL_MS
               });
-              const err = new Error('File exceeds 20MB Bot API limit. Please open directly in Telegram.');
+              const err = new Error('File exceeds Telegram Bot API transfer limit. Please open directly in Telegram.');
               err.code = 'FILE_TOO_LARGE';
               err.fileId = fileId;
               return reject(err);
@@ -488,35 +488,66 @@ function resolveTelegramFilePath(fileId) {
       reject(new Error(`Telegram API connection error: ${err.message}`));
     });
   });
+
+  fileMetaInFlight.set(fileId, work);
+  work.finally(() => {
+    fileMetaInFlight.delete(fileId);
+  }).catch(() => {});
+  return work;
+}
+
+function resolveTelegramFilePath(fileId) {
+  return resolveTelegramFileMeta(fileId).then(meta => meta.filePath);
 }
 
 /**
- * Streams binary PDF from Telegram CDN to client with CORS, Range support, and inline disposition
+ * Streams binary PDF (GET or HEAD, full or 206 Partial Content Range) from Telegram CDN to client
+ * without buffering in memory. Explicitly sets Accept-Ranges: bytes and Content-Length.
  */
-function streamTelegramFile(filePath, clientReq, clientRes) {
+function streamTelegramFile(meta, clientReq, clientRes) {
+  const filePath = typeof meta === 'string' ? meta : meta.filePath;
+  const knownFileSize = (meta && typeof meta.fileSize === 'number') ? meta.fileSize : null;
+  const isHead = clientReq.method === 'HEAD';
   const fileUrl = `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${filePath}`;
-  
-  const headers = {};
+
+  const upstreamHeaders = {};
   if (clientReq.headers.range) {
-    headers['range'] = clientReq.headers.range;
+    upstreamHeaders['Range'] = clientReq.headers.range;
   }
 
-  const tgReq = https.get(fileUrl, { headers }, (tgRes) => {
+  let activeUpstreamRes = null;
+  const tgReq = https.request(fileUrl, { method: isHead ? 'HEAD' : 'GET', headers: upstreamHeaders }, (tgRes) => {
+    activeUpstreamRes = tgRes;
+
     // Handle HTTP Redirects if any
     if (tgRes.statusCode >= 300 && tgRes.statusCode < 400 && tgRes.headers.location) {
-      https.get(tgRes.headers.location, { headers }, (redirectRes) => {
-        pipeTelegramResponse(redirectRes, clientReq, clientRes);
-      }).on('error', (err) => {
+      tgRes.resume();
+      const redirectReq = https.request(tgRes.headers.location, { method: isHead ? 'HEAD' : 'GET', headers: upstreamHeaders }, (redirectRes) => {
+        activeUpstreamRes = redirectRes;
+        pipeTelegramResponse(redirectRes, knownFileSize, isHead, clientReq, clientRes);
+      });
+      redirectReq.on('error', (err) => {
         console.error('[Stream] Redirect error:', sanitizeErrorMessage(err.message));
         if (!clientRes.headersSent) {
           clientRes.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           clientRes.end(JSON.stringify({ error: 'Failed to stream document from upstream CDN.' }));
         }
       });
+      clientReq.on('close', () => redirectReq.destroy());
+      redirectReq.end();
       return;
     }
 
-    pipeTelegramResponse(tgRes, clientReq, clientRes);
+    // Fallback if upstream CDN rejects HEAD directly when we already know exact fileSize from getFile
+    if (isHead && tgRes.statusCode >= 400 && knownFileSize && !clientReq.headers.range) {
+      tgRes.resume();
+      const fallbackHeadHeaders = buildStreamResponseHeaders(null, knownFileSize, 200, clientReq);
+      clientRes.writeHead(200, fallbackHeadHeaders);
+      clientRes.end();
+      return;
+    }
+
+    pipeTelegramResponse(tgRes, knownFileSize, isHead, clientReq, clientRes);
   });
 
   tgReq.on('error', (err) => {
@@ -529,15 +560,20 @@ function streamTelegramFile(filePath, clientReq, clientRes) {
 
   clientReq.on('close', () => {
     tgReq.destroy();
+    if (activeUpstreamRes && !activeUpstreamRes.complete) {
+      activeUpstreamRes.destroy();
+    }
   });
+
+  tgReq.end();
 }
 
-function pipeTelegramResponse(tgRes, clientReq, clientRes) {
+function buildStreamResponseHeaders(tgRes, knownFileSize, statusCode, clientReq) {
   const responseHeaders = {
     'Content-Type': 'application/pdf',
     'Content-Disposition': 'inline; filename="study-document.pdf"',
     'Accept-Ranges': 'bytes',
-    'Cache-Control': 'private, max-age=1800',
+    'Cache-Control': 'private, max-age=1800, no-transform',
     'Cross-Origin-Resource-Policy': 'same-origin',
     'Vary': 'Origin'
   };
@@ -549,14 +585,38 @@ function pipeTelegramResponse(tgRes, clientReq, clientRes) {
     responseHeaders['Access-Control-Expose-Headers'] = 'Content-Length, Content-Range, Accept-Ranges';
   }
 
-  if (tgRes.headers['content-range']) {
+  if (tgRes && tgRes.headers['content-range']) {
     responseHeaders['Content-Range'] = tgRes.headers['content-range'];
   }
-  if (tgRes.headers['content-length']) {
+  if (tgRes && tgRes.headers['content-length']) {
     responseHeaders['Content-Length'] = tgRes.headers['content-length'];
+  } else if (statusCode === 200 && knownFileSize && knownFileSize > 0) {
+    responseHeaders['Content-Length'] = String(knownFileSize);
   }
 
-  clientRes.writeHead(tgRes.statusCode, responseHeaders);
+  return responseHeaders;
+}
+
+function pipeTelegramResponse(tgRes, knownFileSize, isHead, clientReq, clientRes) {
+  const statusCode = tgRes.statusCode || 200;
+  if (statusCode >= 400 && statusCode !== 416) {
+    tgRes.resume();
+    if (!clientRes.headersSent) {
+      clientRes.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      clientRes.end(JSON.stringify({ error: 'Upstream storage returned an error status.' }));
+    }
+    return;
+  }
+
+  const responseHeaders = buildStreamResponseHeaders(tgRes, knownFileSize, statusCode, clientReq);
+  clientRes.writeHead(statusCode, responseHeaders);
+
+  if (isHead || statusCode === 416) {
+    tgRes.resume();
+    clientRes.end();
+    return;
+  }
+
   tgRes.pipe(clientRes);
 }
 
@@ -989,7 +1049,7 @@ const server = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Origin, Range, Content-Type, Accept');
   res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
 
@@ -1048,12 +1108,12 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // --- API: GET /api/stream/:fileId (Live Telegram PDF Proxy - Direct Open Access + Same-Origin + Rate Limited) ---
-  if (pathname.startsWith('/api/stream') && req.method === 'GET') {
+  // --- API: GET & HEAD /api/stream/:fileId (Live Telegram PDF Range Proxy - Direct Open Access + Same-Origin + Rate Limited) ---
+  if (pathname.startsWith('/api/stream') && (req.method === 'GET' || req.method === 'HEAD')) {
     if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.stream)) return;
     if (!isSameOriginMediaRequestAllowed(req)) {
       res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ error: 'CROSS_ORIGIN_BLOCKED', message: 'Cross-origin hotlinking to PDF streams is not permitted.' }));
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ error: 'CROSS_ORIGIN_BLOCKED', message: 'Cross-origin hotlinking to PDF streams is not permitted.' }));
       return;
     }
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
@@ -1065,44 +1125,29 @@ const server = http.createServer((req, res) => {
 
     if (!fileId) {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ error: 'Missing fileId parameter' }));
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ error: 'Missing fileId parameter' }));
       return;
     }
 
-    // Direct redirect if catalog item has a safe Internet Archive fallback mirror URL
-    const catalogItemStream = findInCatalog(fileId);
-    const safeStreamFallback = catalogItemStream && catalogItemStream.isLargeFile
-      ? sanitizePublicFallbackUrl(catalogItemStream.fallbackUrl)
-      : null;
-    if (safeStreamFallback) {
-      res.writeHead(302, {
-        'Location': safeStreamFallback,
-        'Cache-Control': 'no-store'
-      });
-      res.end();
-      return;
-    }
-
-    resolveTelegramFilePath(fileId)
-      .then(filePath => {
-        streamTelegramFile(filePath, req, res);
+    resolveTelegramFileMeta(fileId)
+      .then(meta => {
+        streamTelegramFile(meta, req, res);
       })
       .catch(err => {
         console.error(`Streaming error for fileId [${fileId}]:`, sanitizeErrorMessage(err.message));
         if (!res.headersSent) {
-          // Detect FILE_TOO_LARGE and return HTTP 413 with actionable JSON
           if (err.code === 'FILE_TOO_LARGE') {
             res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-            res.end(JSON.stringify({
+            res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
               error: 'FILE_TOO_LARGE',
-              message: 'File exceeds 20MB Telegram Bot API streaming limit. Open directly in Telegram for instant access (supports up to 2 GB).',
+              message: 'File exceeds Telegram Bot API transfer limit. Open directly in Telegram for full access.',
               fileId: fileId,
               fileSize: err.fileSize || null,
               telegramLink: TELEGRAM_CHANNEL_LINK || null
             }));
           } else {
             res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-            res.end(JSON.stringify({
+            res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
               error: 'Failed to resolve document stream.',
               fileId: fileId
             }));
@@ -1133,28 +1178,13 @@ const server = http.createServer((req, res) => {
       return;
     }
 
-    const catalogItem = findInCatalog(fileId);
-    const safeResolveFallback = catalogItem && catalogItem.isLargeFile
-      ? sanitizePublicFallbackUrl(catalogItem.fallbackUrl)
-      : null;
-    if (safeResolveFallback) {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({
-        ok: true,
-        isLargeFile: true,
-        streamUrl: safeResolveFallback
-      }));
-      return;
-    }
-
-    resolveTelegramFilePath(fileId)
-      .then(() => {
-        const cached = filePathCache.get(fileId);
+    resolveTelegramFileMeta(fileId)
+      .then(meta => {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({
           ok: true,
           fileId,
-          fileSize: cached ? cached.fileSize : null,
+          fileSize: meta ? meta.fileSize : null,
           streamUrl: `/api/stream/${encodeURIComponent(fileId)}`
         }));
       })
@@ -1165,7 +1195,7 @@ const server = http.createServer((req, res) => {
           res.end(JSON.stringify({
             ok: false,
             error: 'FILE_TOO_LARGE',
-            message: 'File exceeds 20MB Bot API limit. Open directly in Telegram.',
+            message: 'File exceeds Telegram Bot API transfer limit. Open directly in Telegram.',
             fileId,
             fileSize: err.fileSize || null,
             telegramLink: TELEGRAM_CHANNEL_LINK || null
@@ -1467,6 +1497,7 @@ module.exports = {
   sanitizeCatalogTree,
   sanitizePublicFallbackUrl,
   sanitizeErrorMessage,
+  resolveTelegramFileMeta,
   resolveTelegramFilePath,
   resolveSafeSupabaseConfig,
   deriveTelegramChannelLink,

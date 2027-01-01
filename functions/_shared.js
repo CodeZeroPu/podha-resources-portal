@@ -3,11 +3,12 @@
  * Zero Node-only dependencies — runs identically on Cloudflare Workers & Node 18+ tests.
  */
 
-const TELEGRAM_MAX_BOT_STREAM_BYTES = 20_000_000;
-const FILE_META_CACHE_TTL_MS = 50 * 60 * 1000; // 50 minutes (under Telegram's 1h file_path expiry)
+const FILE_META_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes bounded cache for rapid PDF.js Range chunks
+const NEGATIVE_META_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_FILE_META_CACHE_ENTRIES = 500;
 
 const fileMetaCache = new Map();
+const inFlightFileMeta = new Map();
 let cachedCatalogIndex = { map: null, loadedAt: 0 };
 const CATALOG_INDEX_TTL_MS = 10 * 60 * 1000;
 
@@ -245,7 +246,7 @@ export async function resolveTelegramFileMeta(fileId, botToken, fetchImpl = fetc
   const cached = fileMetaCache.get(fileId);
   if (cached && cached.expiresAt > now) {
     if (cached.isTooLarge) {
-      const err = new Error('File exceeds 20MB Telegram Bot API limit.');
+      const err = new Error('File exceeds Telegram Bot API transfer limit.');
       err.code = 'FILE_TOO_LARGE';
       err.fileSize = cached.fileSize || null;
       throw err;
@@ -259,43 +260,48 @@ export async function resolveTelegramFileMeta(fileId, botToken, fetchImpl = fetc
     throw err;
   }
 
-  const apiUrl = `https://api.telegram.org/bot${encodeURIComponent(botToken)}/getFile?file_id=${encodeURIComponent(fileId)}`;
-  const res = await fetchImpl(apiUrl, { method: 'GET' });
-  const data = await res.json().catch(() => null);
+  if (inFlightFileMeta.has(fileId)) {
+    return inFlightFileMeta.get(fileId);
+  }
 
-  if (!data || !data.ok || !data.result || !data.result.file_path) {
-    const desc = String((data && data.description) || '');
-    if (desc.toLowerCase().includes('file is too big') || ((data && data.error_code === 400) && desc.includes('too big'))) {
-      setFileMetaCache(fileId, { isTooLarge: true, fileSize: null, expiresAt: now + FILE_META_CACHE_TTL_MS });
-      const err = new Error('File exceeds 20MB Telegram Bot API limit.');
-      err.code = 'FILE_TOO_LARGE';
-      err.fileSize = null;
+  const lookupPromise = (async () => {
+    const apiUrl = `https://api.telegram.org/bot${encodeURIComponent(botToken)}/getFile?file_id=${encodeURIComponent(fileId)}`;
+    const res = await fetchImpl(apiUrl, { method: 'GET' });
+    const data = await res.json().catch(() => null);
+
+    if (!data || !data.ok || !data.result || !data.result.file_path) {
+      const desc = String((data && data.description) || '');
+      if (desc.toLowerCase().includes('file is too big') || ((data && data.error_code === 400) && desc.toLowerCase().includes('too big'))) {
+        setFileMetaCache(fileId, { isTooLarge: true, fileSize: null, expiresAt: Date.now() + NEGATIVE_META_CACHE_TTL_MS });
+        const err = new Error('File exceeds Telegram Bot API transfer limit.');
+        err.code = 'FILE_TOO_LARGE';
+        err.fileSize = null;
+        throw err;
+      }
+      const err = new Error(sanitizeErrorMessage(desc || 'Telegram getFile request rejected.'));
+      err.code = 'UPSTREAM_ERROR';
       throw err;
     }
-    const err = new Error(sanitizeErrorMessage(desc || 'Telegram getFile request rejected.'));
-    err.code = 'UPSTREAM_ERROR';
-    throw err;
+
+    const filePath = String(data.result.file_path);
+    const fileSize = typeof data.result.file_size === 'number' ? data.result.file_size : null;
+
+    const entry = {
+      filePath,
+      fileSize,
+      isTooLarge: false,
+      expiresAt: Date.now() + FILE_META_CACHE_TTL_MS
+    };
+    setFileMetaCache(fileId, entry);
+    return entry;
+  })();
+
+  inFlightFileMeta.set(fileId, lookupPromise);
+  try {
+    return await lookupPromise;
+  } finally {
+    inFlightFileMeta.delete(fileId);
   }
-
-  const filePath = String(data.result.file_path);
-  const fileSize = typeof data.result.file_size === 'number' ? data.result.file_size : null;
-
-  if (fileSize && fileSize > TELEGRAM_MAX_BOT_STREAM_BYTES) {
-    setFileMetaCache(fileId, { isTooLarge: true, fileSize, expiresAt: now + FILE_META_CACHE_TTL_MS });
-    const err = new Error('File exceeds 20MB Telegram Bot API limit.');
-    err.code = 'FILE_TOO_LARGE';
-    err.fileSize = fileSize;
-    throw err;
-  }
-
-  const entry = {
-    filePath,
-    fileSize,
-    isTooLarge: false,
-    expiresAt: now + FILE_META_CACHE_TTL_MS
-  };
-  setFileMetaCache(fileId, entry);
-  return entry;
 }
 
 function setFileMetaCache(fileId, entry) {

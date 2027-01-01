@@ -13,6 +13,7 @@
 
   const ITEMS_PER_PAGE = 36;
   const PDFJS_WORKER_SRC = '/vendor/pdfjs/pdf.worker.min.js';
+  const PDF_RANGE_CHUNK_SIZE = 262144; // 256 KB HTTP Range chunks for instant Page-1 paint on 20–50 MiB PDFs
 
   // Zoom & layout constants
   const ZOOM_STEPS = [0.5, 0.65, 0.75, 0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0, 2.5, 3.0];
@@ -103,6 +104,59 @@
       .trim()
       .slice(0, 120) || 'podha-study-document';
     return /\.pdf$/i.test(cleaned) ? cleaned : `${cleaned}.pdf`;
+  }
+
+  /**
+   * Deduplicates reader header subtitle when subject and folder names are identical
+   * (e.g. "All Books" + "ALL BOOKS" -> "ALL BOOKS", "General" + "General" -> "General").
+   */
+  function formatViewerSubtitle(subject, folder) {
+    const subj = String(subject || '').trim();
+    const fold = String(folder || '').trim();
+    if (!subj && !fold) return 'Study Archive';
+    if (!subj) return fold;
+    if (!fold) return subj;
+    const norm = (s) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (norm(subj) === norm(fold)) {
+      return fold;
+    }
+    return `${subj} · ${fold}`;
+  }
+
+  /**
+   * Converts PDF.js / network errors into clean student-readable messages,
+   * stripping any raw URLs or stream paths so mobile error cards never overflow.
+   */
+  function formatViewerErrorMessage(err) {
+    const status = Number(err && err.status) || 0;
+    const rawMsg = String((err && err.message) || '').trim();
+    const lower = rawMsg.toLowerCase();
+
+    if (status === 413 || lower.includes('file_too_large') || lower.includes('file is too big')) {
+      return 'This document exceeds the Telegram Bot API transfer limit. Use Open via Telegram or Download PDF below.';
+    }
+    if (status === 429 || lower.includes('too many requests') || lower.includes('rate_limited')) {
+      return 'Too many document requests right now. Please wait a moment and try again.';
+    }
+    if (status === 404) {
+      return 'Document could not be found in storage.';
+    }
+    if (status === 502 || status === 503 || status === 504 || lower.includes('unexpected server response')) {
+      const codeMatch = rawMsg.match(/\((\d{3})\)/);
+      const code = status || (codeMatch ? Number(codeMatch[1]) : 0);
+      return code
+        ? `Document storage returned HTTP ${code}. Try Open Native PDF below or retry in a moment.`
+        : 'Document storage is temporarily unavailable. Try Open Native PDF below or retry in a moment.';
+    }
+
+    const stripped = rawMsg
+      .replace(/["']?https?:\/\/[^\s"']+["']?/gi, '')
+      .replace(/["']?\/api\/[^\s"']+["']?/gi, '')
+      .replace(/\s+while retrieving pdf\s*\.?/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
+    return stripped || 'Unable to render PDF preview in browser. Use Open Native PDF or Download PDF below.';
   }
 
   // Catalog state
@@ -973,15 +1027,12 @@
       });
     }
 
-    // Render Page 1 immediately so first paint never waits on observer microtasks
+    // Render Page 1 immediately so first paint never waits on observer microtasks;
+    // remaining pages discover their intrinsic dimensions lazily via IntersectionObserver
+    // so 40+ MiB textbooks with disableAutoFetch:true do not pre-fetch dozens of chunks upfront.
     await renderPageSlot(1);
     if (totalPdfPages >= 2 && viewerSessionId === sessionToken) {
       renderPageSlot(2);
-    }
-
-    // Probe remaining page dimensions asynchronously for mixed-orientation documents
-    if (totalPdfPages > 1) {
-      probeRemainingPageDimensionsInBackground(doc, sessionToken, totalPdfPages);
     }
   }
 
@@ -1004,7 +1055,7 @@
     const tg = document.getElementById('fallbackTelegramLink');
     if (t) t.textContent = title || 'Document Stream';
     if (f) f.textContent = folder || 'Curated Material';
-    if (d) d.textContent = (error && error.message) || 'Unable to render PDF preview in browser. Use Open Native PDF or Download below.';
+    if (d) d.textContent = formatViewerErrorMessage(error);
     if (idEl) idEl.textContent = `ID: ${fileId}`;
     if (tg) {
       if (telegramLink && telegramLink.startsWith('https://t.me/')) {
@@ -1015,42 +1066,6 @@
       }
     }
     if (fallback) fallback.classList.remove('hidden');
-  }
-
-  function showLargeFileModal(fileId, title, folder, fileSizeBytes, linkUrl) {
-    const overlay = document.getElementById('viewerLoadingOverlay');
-    const canvasWrapper = document.getElementById('canvasWrapper');
-    const fallback = document.getElementById('viewerFallbackContainer');
-    const large = document.getElementById('viewerLargeFileContainer');
-    const toolbar = document.getElementById('viewerToolbar');
-    updateProgressBar(0, false);
-    if (overlay) overlay.classList.add('hidden');
-    if (canvasWrapper) canvasWrapper.classList.add('hidden');
-    if (toolbar) toolbar.classList.add('opacity-40', 'pointer-events-none');
-    if (fallback) fallback.classList.add('hidden');
-
-    if (linkUrl && /^https?:\/\//i.test(linkUrl)) {
-      setStreamActionLinks(linkUrl, title);
-    }
-
-    const t = document.getElementById('largeFileDocTitle');
-    const f = document.getElementById('largeFileDocFolder');
-    const s = document.getElementById('largeFileSizeDisplay');
-    const idEl = document.getElementById('largeFileIdDisplay');
-    const link = document.getElementById('largeFileTelegramLink');
-    if (t) t.textContent = title || 'Large Document';
-    if (f) f.textContent = folder || 'Study Materials';
-    if (s) s.textContent = fileSizeBytes ? `${(fileSizeBytes / (1024 * 1024)).toFixed(1)} MB` : 'larger than 20 MB';
-    if (idEl) idEl.textContent = `ID: ${fileId}`;
-    if (link) {
-      if (linkUrl && /^https?:\/\//i.test(linkUrl)) {
-        link.href = linkUrl;
-        link.classList.remove('hidden');
-      } else {
-        link.classList.add('hidden');
-      }
-    }
-    if (large) large.classList.remove('hidden');
   }
 
   async function openSecureViewer(fileId, title, folder, subject) {
@@ -1091,7 +1106,7 @@
     syncUrlParams();
 
     if (titleEl) titleEl.textContent = currentViewingFile.name;
-    if (idBadge) idBadge.textContent = `${currentViewingFile.subject} · ${currentViewingFile.folder}`;
+    if (idBadge) idBadge.textContent = formatViewerSubtitle(currentViewingFile.subject, currentViewingFile.folder);
 
     modal.classList.remove('hidden');
     document.body.classList.add('overflow-hidden', 'pdf-viewer-open');
@@ -1100,76 +1115,37 @@
     if (large) large.classList.add('hidden');
     if (canvasWrapper) canvasWrapper.classList.remove('hidden');
     if (toolbar) toolbar.classList.remove('opacity-40', 'pointer-events-none');
-    if (statusMsg) statusMsg.textContent = 'Connecting to document stream...';
-    if (subStatus) subStatus.textContent = 'Preparing continuous reader';
-    updateProgressBar(8, true);
+    if (statusMsg) statusMsg.textContent = 'Streaming document pages...';
+    if (subStatus) subStatus.textContent = 'Fetching initial PDF range chunks';
+    updateProgressBar(14, true);
     syncToolbarReadout();
 
     if (vp && typeof vp.focus === 'function') {
       try { vp.focus({ preventScroll: true }); } catch (_) {}
     }
 
-    let resolvedTg = c.state.publicConfig.telegramChannelLink;
+    const resolvedTg = c.state.publicConfig.telegramChannelLink;
 
     try {
-      let isLarge = false;
-      let fileSizeBytes = null;
-
-      if (c.API_BASE) {
-        try {
-          const resolveRes = await fetch(`${c.API_BASE}/api/resolve/${encodeURIComponent(fileId)}`, {
-            credentials: c.FETCH_CREDENTIALS
-          });
-          if (viewerSessionId !== sessionToken) return;
-          const data = await resolveRes.json().catch(() => ({}));
-          if (resolveRes.status === 429) {
-            showFallbackViewer(fileId, title, folder, new Error((data && data.message) || 'Too many requests. Wait a moment.'), resolvedTg);
-            return;
-          }
-          if (data && data.telegramLink) resolvedTg = data.telegramLink;
-          if (data && data.isLargeFile && data.streamUrl) {
-            showLargeFileModal(fileId, title, folder, data.fileSize || null, data.streamUrl);
-            return;
-          }
-          if (resolveRes.status === 413 || (data && data.error === 'FILE_TOO_LARGE')) {
-            isLarge = true;
-            fileSizeBytes = (data && data.fileSize) || null;
-          } else if (data && typeof data.fileSize === 'number') {
-            fileSizeBytes = data.fileSize;
-          }
-        } catch (_) {}
-      }
-
-      if (viewerSessionId !== sessionToken) return;
-
-      if (isLarge) {
-        showLargeFileModal(fileId, title, folder, fileSizeBytes, resolvedTg);
-        return;
-      }
-
       const pdfjsLib = ensurePdfJsConfigured();
       if (!pdfjsLib) {
         throw new Error('Self-hosted PDF engine could not be initialized.');
       }
 
-      if (statusMsg) statusMsg.textContent = 'Streaming document pages...';
-      if (subStatus) {
-        subStatus.textContent = fileSizeBytes
-          ? `Loading ${(fileSizeBytes / (1024 * 1024)).toFixed(1)} MB PDF`
-          : 'Fetching PDF bytes';
-      }
-      updateProgressBar(18, true);
-
       const loadingTask = pdfjsLib.getDocument({
         url: streamUrl,
         withCredentials: true,
-        isEvalSupported: false
+        isEvalSupported: false,
+        rangeChunkSize: PDF_RANGE_CHUNK_SIZE,
+        disableRange: false,
+        disableStream: false,
+        disableAutoFetch: true
       });
       currentLoadingTask = loadingTask;
 
       loadingTask.onProgress = (prog) => {
         if (viewerSessionId !== sessionToken) return;
-        const total = (prog && prog.total) || fileSizeBytes || 0;
+        const total = (prog && prog.total) || 0;
         const loaded = (prog && prog.loaded) || 0;
         if (total > 0 && loaded >= 0) {
           const pct = Math.min(95, Math.max(18, Math.round((loaded / total) * 100)));
@@ -1177,7 +1153,7 @@
           if (subStatus) {
             const mbLoaded = (loaded / (1024 * 1024)).toFixed(1);
             const mbTotal = (total / (1024 * 1024)).toFixed(1);
-            subStatus.textContent = `${mbLoaded} / ${mbTotal} MB (${pct}%)`;
+            subStatus.textContent = `${mbLoaded} / ${mbTotal} MB`;
           }
         }
       };
@@ -1199,12 +1175,7 @@
       }, 240);
     } catch (err) {
       if (viewerSessionId !== sessionToken) return;
-      const msg = String((err && err.message) || '').toLowerCase();
-      if (msg.includes('file is too big') || msg.includes('file_too_large') || msg.includes('exceeds 20mb')) {
-        showLargeFileModal(fileId, title, folder, null, resolvedTg);
-      } else {
-        showFallbackViewer(fileId, title, folder, err, resolvedTg);
-      }
+      showFallbackViewer(fileId, title, folder, err, resolvedTg);
     }
   }
 
@@ -1527,6 +1498,7 @@
   }
 
   const PodhaVaultViewer = {
+    PDF_RANGE_CHUNK_SIZE,
     ZOOM_STEPS,
     MIN_ZOOM_FACTOR,
     MAX_ZOOM_FACTOR,
@@ -1534,7 +1506,9 @@
     MAX_READABLE_LANDSCAPE_WIDTH,
     clampZoomMultiplier,
     computePdfPageLayout,
-    sanitizeDownloadFilename
+    sanitizeDownloadFilename,
+    formatViewerSubtitle,
+    formatViewerErrorMessage
   };
 
   global.PodhaVaultViewer = PodhaVaultViewer;

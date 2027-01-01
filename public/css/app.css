@@ -704,6 +704,22 @@ body.pdf-viewer-open #worldTreeCanvas {
   color: #5eead4;
 }
 
+.pdf-reader-toolbar {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pdf-reader-zoom-group {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 459px) {
+  .pdf-reader-zoom-group {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
 .pdf-progress-track {
   width: 100%;
   height: 2px;
@@ -832,10 +848,24 @@ body.pdf-viewer-open #worldTreeCanvas {
 }
 
 .pdf-state-card {
-  margin: 2.5rem auto;
+  box-sizing: border-box;
+  width: calc(100% - 1.5rem);
+  max-width: 28rem;
+  min-width: 0;
+  margin: 2rem auto;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .pdf-state-card.hidden {
   display: none !important;
+}
+
+.pdf-error-box {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
 }
 
 #currentPageInput::-webkit-outer-spin-button,

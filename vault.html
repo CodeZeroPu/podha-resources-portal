@@ -350,25 +350,25 @@
       </div>
 
       <!-- Navigation & Per-Page Scaling Toolbar -->
-      <div id="viewerToolbar" class="px-2.5 sm:px-4 py-1.5 sm:py-2 border-b border-white/10 bg-[#0b0d0e] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0">
+      <div id="viewerToolbar" class="pdf-reader-toolbar px-2.5 sm:px-4 py-1.5 sm:py-2 border-b border-white/10 bg-[#0b0d0e] flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 shrink-0">
         <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          <button type="button" id="viewerPrevPageBtn" aria-label="Previous page" class="px-2.5 min-h-[44px] sm:min-h-[32px] min-w-[44px] sm:min-w-0 rounded-lg btn-ink-secondary text-xs font-semibold disabled:opacity-40 lg-spring">Prev</button>
+          <button type="button" id="viewerPrevPageBtn" aria-label="Previous page" class="px-2 sm:px-2.5 min-h-[38px] sm:min-h-[32px] min-w-[38px] sm:min-w-0 rounded-lg btn-ink-secondary text-[11px] sm:text-xs font-semibold disabled:opacity-40 lg-spring">Prev</button>
           <div class="flex items-center gap-1 text-xs text-[#a1a7a5] px-0.5">
             <span class="hidden sm:inline text-[#6d7572]">Page</span>
-            <input id="currentPageInput" type="number" inputmode="numeric" min="1" value="1" aria-label="Current page number" class="w-12 sm:w-13 min-h-[40px] sm:min-h-[30px] text-center py-0.5 rounded-lg obs-input text-xs font-mono tabular-nums">
+            <input id="currentPageInput" type="number" inputmode="numeric" min="1" value="1" aria-label="Current page number" class="w-11 sm:w-12 min-h-[38px] sm:min-h-[30px] text-center py-0.5 rounded-lg obs-input text-xs font-mono tabular-nums">
             <span>/</span>
             <span id="totalPagesSpan" class="font-mono tabular-nums font-semibold text-[#f4f5f4] min-w-[18px] text-center">1</span>
           </div>
-          <button type="button" id="viewerNextPageBtn" aria-label="Next page" class="px-2.5 min-h-[44px] sm:min-h-[32px] min-w-[44px] sm:min-w-0 rounded-lg btn-ink-secondary text-xs font-semibold disabled:opacity-40 lg-spring">Next</button>
+          <button type="button" id="viewerNextPageBtn" aria-label="Next page" class="px-2 sm:px-2.5 min-h-[38px] sm:min-h-[32px] min-w-[38px] sm:min-w-0 rounded-lg btn-ink-secondary text-[11px] sm:text-xs font-semibold disabled:opacity-40 lg-spring">Next</button>
         </div>
 
-        <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          <button type="button" id="viewerZoomOutBtn" aria-label="Zoom out" class="min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 rounded-lg btn-ink-secondary text-sm font-bold flex items-center justify-center lg-spring">-</button>
-          <button type="button" id="zoomLevelDisplay" title="Reset zoom to active fit mode" aria-label="Current zoom scale, click to reset" class="px-1.5 min-h-[44px] sm:min-h-[32px] rounded-lg hover:bg-white/[0.06] text-xs font-mono tabular-nums font-semibold text-[#f4f5f4] min-w-[48px] text-center lg-spring">100%</button>
-          <button type="button" id="viewerZoomInBtn" aria-label="Zoom in" class="min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 rounded-lg btn-ink-secondary text-sm font-bold flex items-center justify-center lg-spring">+</button>
+        <div class="pdf-reader-zoom-group flex items-center justify-end gap-1 sm:gap-1.5 min-w-0">
+          <button type="button" id="viewerZoomOutBtn" aria-label="Zoom out" class="min-w-[38px] min-h-[38px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 rounded-lg btn-ink-secondary text-sm font-bold flex items-center justify-center lg-spring">-</button>
+          <button type="button" id="zoomLevelDisplay" title="Reset zoom to active fit mode" aria-label="Current zoom scale, click to reset" class="px-1.5 min-h-[38px] sm:min-h-[32px] rounded-lg hover:bg-white/[0.06] text-[11px] sm:text-xs font-mono tabular-nums font-semibold text-[#f4f5f4] min-w-[44px] text-center lg-spring">100%</button>
+          <button type="button" id="viewerZoomInBtn" aria-label="Zoom in" class="min-w-[38px] min-h-[38px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 rounded-lg btn-ink-secondary text-sm font-bold flex items-center justify-center lg-spring">+</button>
           <div class="h-4 w-px bg-white/10 mx-0.5 hidden sm:block" aria-hidden="true"></div>
-          <button type="button" id="viewerFitWidthBtn" data-scale-active="true" class="pdf-fit-btn px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg btn-ink-secondary text-xs font-semibold whitespace-nowrap lg-spring">Fit Width</button>
-          <button type="button" id="viewerFitPageBtn" data-scale-active="false" class="pdf-fit-btn px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg btn-ink-secondary text-xs font-semibold whitespace-nowrap lg-spring">Fit Page</button>
+          <button type="button" id="viewerFitWidthBtn" data-scale-active="true" class="pdf-fit-btn px-2 sm:px-2.5 min-h-[38px] sm:min-h-[32px] rounded-lg btn-ink-secondary text-[11px] sm:text-xs font-semibold whitespace-nowrap lg-spring">Fit Width</button>
+          <button type="button" id="viewerFitPageBtn" data-scale-active="false" class="pdf-fit-btn px-2 sm:px-2.5 min-h-[38px] sm:min-h-[32px] rounded-lg btn-ink-secondary text-[11px] sm:text-xs font-semibold whitespace-nowrap lg-spring">Fit Page</button>
         </div>
       </div>
 
@@ -389,26 +389,26 @@
           <div id="pdfPagesStack" class="pdf-pages-stack"></div>
         </div>
 
-        <div id="viewerFallbackContainer" class="hidden pdf-state-card max-w-md w-full lg-surface-card rounded-2xl p-6 text-center space-y-3.5">
-          <h3 id="fallbackDocTitle" class="text-sm font-bold text-[#f4f5f4]">Document Preview Unavailable</h3>
-          <p id="fallbackDocFolder" class="text-xs text-[#a1a7a5]"></p>
-          <p id="fallbackErrorDetail" class="text-xs text-rose-300 bg-rose-500/15 border border-rose-400/30 rounded-xl p-3"></p>
+        <div id="viewerFallbackContainer" class="hidden pdf-state-card lg-surface-card rounded-2xl p-5 sm:p-6 text-center space-y-3.5">
+          <h3 id="fallbackDocTitle" class="text-sm font-bold text-[#f4f5f4] pdf-error-box">Document Preview Unavailable</h3>
+          <p id="fallbackDocFolder" class="text-xs text-[#a1a7a5] pdf-error-box"></p>
+          <p id="fallbackErrorDetail" class="pdf-error-box text-xs text-rose-300 bg-rose-500/15 border border-rose-400/30 rounded-xl p-3"></p>
           <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <a id="fallbackOpenNativeLink" href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] sm:min-h-[38px] rounded-xl btn-ink-primary text-xs font-semibold lg-spring">Open Native PDF</a>
-            <a id="fallbackDownloadLink" href="#" download class="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] sm:min-h-[38px] rounded-xl btn-ink-secondary text-xs font-semibold lg-spring">Download PDF</a>
-            <a id="fallbackTelegramLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden inline-flex items-center justify-center px-4 min-h-[44px] sm:min-h-[38px] rounded-xl btn-ink-secondary text-xs font-semibold lg-spring">Open via Telegram</a>
+            <a id="fallbackOpenNativeLink" href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-1.5 px-4 min-h-[42px] sm:min-h-[38px] rounded-xl btn-ink-primary text-xs font-semibold lg-spring">Open Native PDF</a>
+            <a id="fallbackDownloadLink" href="#" download class="inline-flex items-center justify-center gap-1.5 px-4 min-h-[42px] sm:min-h-[38px] rounded-xl btn-ink-secondary text-xs font-semibold lg-spring">Download PDF</a>
+            <a id="fallbackTelegramLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden inline-flex items-center justify-center px-4 min-h-[42px] sm:min-h-[38px] rounded-xl btn-ink-secondary text-xs font-semibold lg-spring">Open via Telegram</a>
           </div>
-          <p class="text-[11px] font-mono text-[#6d7572] break-all"><span id="fallbackFileIdDisplay"></span></p>
+          <p class="text-[11px] font-mono text-[#6d7572] pdf-error-box"><span id="fallbackFileIdDisplay"></span></p>
         </div>
 
-        <div id="viewerLargeFileContainer" class="hidden pdf-state-card max-w-md w-full lg-surface-card rounded-2xl p-6 text-center space-y-3.5">
-          <h3 id="largeFileDocTitle" class="text-sm font-bold text-[#f4f5f4]">Large Document (&gt; 20 MB)</h3>
-          <p id="largeFileDocFolder" class="text-xs text-[#a1a7a5]"></p>
-          <p class="text-xs text-[#a1a7a5]">This compendium exceeds the 20 MB Telegram Bot streaming threshold (<span id="largeFileSizeDisplay" class="font-mono tabular-nums font-semibold text-[#f4f5f4]">Large file</span>).</p>
+        <div id="viewerLargeFileContainer" class="hidden pdf-state-card lg-surface-card rounded-2xl p-5 sm:p-6 text-center space-y-3.5">
+          <h3 id="largeFileDocTitle" class="text-sm font-bold text-[#f4f5f4] pdf-error-box">Large Document</h3>
+          <p id="largeFileDocFolder" class="text-xs text-[#a1a7a5] pdf-error-box"></p>
+          <p class="text-xs text-[#a1a7a5] pdf-error-box">This compendium exceeds the Telegram Bot API transfer limit (<span id="largeFileSizeDisplay" class="font-mono tabular-nums font-semibold text-[#f4f5f4]">Large file</span>).</p>
           <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <a id="largeFileTelegramLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden inline-flex items-center justify-center px-4 min-h-[44px] sm:min-h-[38px] rounded-xl btn-ink-primary text-xs font-semibold lg-spring">Open Direct Mirror / Telegram</a>
+            <a id="largeFileTelegramLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden inline-flex items-center justify-center px-4 min-h-[42px] sm:min-h-[38px] rounded-xl btn-ink-primary text-xs font-semibold lg-spring">Open in Telegram Channel</a>
           </div>
-          <p class="text-[11px] font-mono text-[#6d7572] break-all"><span id="largeFileIdDisplay"></span></p>
+          <p class="text-[11px] font-mono text-[#6d7572] pdf-error-box"><span id="largeFileIdDisplay"></span></p>
         </div>
       </div>
     </div>
