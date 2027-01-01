@@ -7,8 +7,12 @@ __pycache__/
 study_library/
 temp_drive_pdfs/
 temp_drive_files/
-.env
-.env.*
+data/ingest_tmp/
+data/ingest_compress/
+data/ingest_split/
+data/ingest_manifest.json
+data/ingest_review.json
+.env*
 !.env.example
 # Local scratch, logs, and test scripts
 scratch/

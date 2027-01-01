@@ -373,6 +373,12 @@ function sanitizeCatalogTree(obj) {
             fileId: item.fileId.trim()
           };
           if (item.date) safeItem.date = String(item.date);
+          if (typeof item.year === 'string' && item.year.trim()) {
+            safeItem.year = item.year.trim().slice(0, 32);
+          }
+          if (typeof item.addedAt === 'string' && item.addedAt.trim()) {
+            safeItem.addedAt = item.addedAt.trim().slice(0, 32);
+          }
           if (item.isLargeFile) safeItem.isLargeFile = true;
           const safeFallback = sanitizePublicFallbackUrl(item.fallbackUrl);
           if (safeFallback) safeItem.fallbackUrl = safeFallback;
@@ -653,6 +659,8 @@ function flattenCatalog(obj, currentPath = '') {
           subject: subject,
           description: `${item.title || 'Document'} in ${cleanFolder}`,
           date: item.date || '2026-11',
+          year: typeof item.year === 'string' && item.year.trim() ? item.year.trim() : null,
+          addedAt: typeof item.addedAt === 'string' && item.addedAt.trim() ? item.addedAt.trim() : null,
           isLargeFile: Boolean(item.isLargeFile),
           fallbackUrl: sanitizePublicFallbackUrl(item.fallbackUrl),
           fileSize: item.fileSize || item.size || null
@@ -723,6 +731,8 @@ function insertFileIntoCatalog(fileRecord) {
     title: fileRecord.title || fileRecord.name,
     fileId: fileRecord.fileId
   };
+  if (typeof fileRecord.year === 'string' && fileRecord.year.trim()) fileData.year = fileRecord.year.trim();
+  if (typeof fileRecord.addedAt === 'string' && fileRecord.addedAt.trim()) fileData.addedAt = fileRecord.addedAt.trim();
   if (fileRecord.isLargeFile) fileData.isLargeFile = fileRecord.isLargeFile;
   if (fileRecord.fallbackUrl) fileData.fallbackUrl = fileRecord.fallbackUrl;
   if (fileRecord.fileSize) fileData.fileSize = fileRecord.fileSize;

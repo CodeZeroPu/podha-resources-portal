@@ -238,6 +238,81 @@ button.lg-surface-card:hover,
   border-color: rgba(255, 255, 255, 0.24);
 }
 
+/* Subtle Obsidian 2026-27 / New Micro-Pill & Vault Filter Toggle */
+.obs-fresh-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1.5px 7px;
+  border-radius: 9999px;
+  background: rgba(20, 184, 166, 0.11);
+  border: 1px solid rgba(20, 184, 166, 0.34);
+  color: #5eead4;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  line-height: 1.35;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.obs-fresh-badge-dot {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 9999px;
+  background-color: #2dd4bf;
+  box-shadow: 0 0 6px rgba(20, 184, 166, 0.65);
+  flex-shrink: 0;
+}
+
+.obs-fresh-toggle {
+  background: rgba(11, 13, 14, 0.78);
+  color: #d5f5ef;
+  border: 1px solid rgba(20, 184, 166, 0.30);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.obs-fresh-toggle[data-has-items="false"][aria-pressed="false"] {
+  color: var(--ink-secondary);
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+.obs-fresh-toggle:hover {
+  color: var(--ink-primary);
+  background: rgba(20, 184, 166, 0.11);
+  border-color: rgba(45, 212, 191, 0.45);
+}
+
+.obs-fresh-toggle[aria-pressed="true"] {
+  background: rgba(20, 184, 166, 0.18);
+  color: #ffffff;
+  border-color: rgba(45, 212, 191, 0.68);
+  box-shadow:
+    0 0 0 1px rgba(20, 184, 166, 0.18),
+    0 6px 18px -6px rgba(20, 184, 166, 0.42);
+}
+
+.obs-fresh-toggle-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: #14b8a6;
+  box-shadow: 0 0 7px rgba(20, 184, 166, 0.6);
+  flex-shrink: 0;
+}
+
+.obs-fresh-toggle[data-has-items="false"][aria-pressed="false"] .obs-fresh-toggle-dot {
+  background-color: #6d7572;
+  box-shadow: none;
+}
+
+.obs-fresh-toggle-count {
+  font-size: 11px;
+  opacity: 0.82;
+}
+
 /* 6px Surgical Subject Dot */
 .subj-dot {
   width: 6px;
@@ -1485,6 +1560,10 @@ html.reduce-glass .lg-modal-backdrop {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   background: rgba(3, 4, 5, 0.86) !important;
+}
+html.reduce-glass .obs-fresh-toggle {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 @media (prefers-reduced-transparency: reduce) {

@@ -155,6 +155,12 @@ function sanitizeCatalogTree(obj) {
             fileId: item.fileId.trim()
           };
           if (item.date) safeItem.date = String(item.date);
+          if (typeof item.year === 'string' && item.year.trim()) {
+            safeItem.year = item.year.trim().slice(0, 32);
+          }
+          if (typeof item.addedAt === 'string' && item.addedAt.trim()) {
+            safeItem.addedAt = item.addedAt.trim().slice(0, 32);
+          }
           if (item.isLargeFile) safeItem.isLargeFile = true;
           const safeFallback = sanitizePublicFallbackUrl(item.fallbackUrl);
           if (safeFallback) safeItem.fallbackUrl = safeFallback;

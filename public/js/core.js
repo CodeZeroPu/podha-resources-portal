@@ -706,6 +706,8 @@
             subject,
             description: `${item.title || 'Document'} in ${cleanFolder}`,
             date: item.date || '2026-11',
+            year: typeof item.year === 'string' && item.year.trim() ? item.year.trim() : null,
+            addedAt: typeof item.addedAt === 'string' && item.addedAt.trim() ? item.addedAt.trim() : null,
             isLargeFile: Boolean(item.isLargeFile),
             fallbackUrl: item.fallbackUrl || null
           });

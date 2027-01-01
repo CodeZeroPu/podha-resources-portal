@@ -12,6 +12,7 @@
   'use strict';
 
   const ITEMS_PER_PAGE = 36;
+  const FRESH_WINDOW_DAYS = 30;
   const PDFJS_WORKER_SRC = '/vendor/pdfjs/pdf.worker.min.js';
   const PDF_RANGE_CHUNK_SIZE = 262144; // 256 KB HTTP Range chunks for instant Page-1 paint on 20–50 MiB PDFs
 
@@ -159,12 +160,66 @@
     return stripped || 'Unable to render PDF preview in browser. Use Open Native PDF or Download PDF below.';
   }
 
+  /**
+   * Checks whether an ISO YYYY-MM-DD (or ISO timestamp) addedAt value falls within the last 30 days.
+   */
+  function isRecentAddedAt(addedAt, nowMs) {
+    if (typeof addedAt !== 'string') return false;
+    const trimmed = addedAt.trim();
+    if (!trimmed) return false;
+    const m = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return false;
+    const itemUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+    if (!Number.isFinite(itemUtc)) return false;
+    const refMs = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+    const diffMs = refMs - itemUtc;
+    return diffMs >= -36 * 3600 * 1000 && diffMs <= FRESH_WINDOW_DAYS * 86400 * 1000;
+  }
+
+  /**
+   * Returns subtle Obsidian micro-pill label ('2026–27' or 'New') for fresh catalog items,
+   * or null for legacy/older items without year='2026-27' or recent addedAt.
+   */
+  function getFreshBadgeLabel(file, nowMs) {
+    if (!file || typeof file !== 'object') return null;
+    const yr = typeof file.year === 'string' ? file.year.trim() : '';
+    if (yr === '2026-27') return '2026–27';
+    if (isRecentAddedAt(file.addedAt, nowMs)) return 'New';
+    return null;
+  }
+
+  function isFresh2026Item(file, nowMs) {
+    return Boolean(getFreshBadgeLabel(file, nowMs));
+  }
+
+  /**
+   * Strict XSS-safe DOM builder for the 2026–27 / New micro-pill (createElement + textContent only).
+   */
+  function createFreshMicroBadge(label) {
+    if (!label || typeof document === 'undefined') return null;
+    const pill = document.createElement('span');
+    pill.className = 'obs-fresh-badge';
+    pill.setAttribute('data-fresh-badge', label === '2026–27' ? '2026-27' : 'new');
+
+    const dot = document.createElement('span');
+    dot.className = 'obs-fresh-badge-dot';
+    dot.setAttribute('aria-hidden', 'true');
+
+    const txt = document.createElement('span');
+    txt.textContent = String(label);
+
+    pill.appendChild(dot);
+    pill.appendChild(txt);
+    return pill;
+  }
+
   // Catalog state
   let allFiles = [];
   let activeSearchQuery = '';
   let activeSubjectFilter = 'all';
   let activeChapterFilter = 'all';
   let activeCollectionMode = 'all';
+  let activeFreshOnly = false;
   let currentPage = 1;
   let viewMode = 'list';
 
@@ -213,6 +268,8 @@
       setOrDel('subject', activeSubjectFilter);
       setOrDel('folder', activeChapterFilter);
       setOrDel('collection', activeCollectionMode);
+      if (activeFreshOnly) url.searchParams.set('fresh', '1');
+      else url.searchParams.delete('fresh');
       url.searchParams.delete('preset');
       if (currentViewingFileId) url.searchParams.set('file', currentViewingFileId);
       else url.searchParams.delete('file');
@@ -226,7 +283,7 @@
     if (!clean) return files;
     const words = clean.split(/\s+/).filter(Boolean);
     return files.filter(file => {
-      const hay = `${file.name} ${file.folder} ${file.subject}`.toLowerCase();
+      const hay = `${file.name} ${file.folder} ${file.subject} ${file.year || ''}`.toLowerCase();
       return words.every(w => hay.includes(w));
     });
   }
@@ -270,15 +327,25 @@
     set('chipCountRobotics', (countMap['Robotics & AI'] || 0).toLocaleString());
     set('chipCountPrelims', (countMap['Top Schools Prelims'] || 0).toLocaleString());
     set('chipCountBooks', (countMap['All Books'] || 0).toLocaleString());
+
+    const freshCount = allFiles.filter(f => isFresh2026Item(f)).length;
+    set('chipCountFresh2027', freshCount.toLocaleString());
+    const freshBtn = document.getElementById('fresh2027FilterBtn');
+    if (freshBtn) {
+      freshBtn.setAttribute('data-has-items', freshCount > 0 ? 'true' : 'false');
+    }
   }
 
   function populateChapterDropdown() {
     const select = document.getElementById('chapterFilterSelect');
     if (!select) return;
 
-    const scoped = activeSubjectFilter === 'all'
+    let scoped = activeSubjectFilter === 'all'
       ? allFiles
       : allFiles.filter(f => f.subject === activeSubjectFilter);
+    if (activeFreshOnly) {
+      scoped = scoped.filter(f => isFresh2026Item(f));
+    }
 
     const folderCounts = new Map();
     scoped.forEach(f => {
@@ -328,6 +395,12 @@
     });
   }
 
+  function applyFreshToggleStyles() {
+    const freshBtn = document.getElementById('fresh2027FilterBtn');
+    if (!freshBtn) return;
+    freshBtn.setAttribute('aria-pressed', activeFreshOnly ? 'true' : 'false');
+  }
+
   function renderCatalogItems(items, query) {
     const c = core();
     const container = document.getElementById('catalogDisplayContainer');
@@ -340,9 +413,11 @@
       empty.className = 'lg-surface-card rounded-2xl py-14 px-6 text-center space-y-3';
       const h = document.createElement('h3');
       h.className = 'text-base font-bold text-[#f4f5f4]';
-      h.textContent = activeCollectionMode === 'bookmarks'
-        ? 'No saved PDFs yet'
-        : (activeCollectionMode === 'recent' ? 'No recently viewed PDFs' : 'No matching study materials');
+      h.textContent = activeFreshOnly
+        ? 'No 2026–27 new releases match yet'
+        : (activeCollectionMode === 'bookmarks'
+          ? 'No saved PDFs yet'
+          : (activeCollectionMode === 'recent' ? 'No recently viewed PDFs' : 'No matching study materials'));
       const p = document.createElement('p');
       p.className = 'text-xs text-[#a1a7a5] max-w-md mx-auto';
       p.textContent = 'Try another keyword, clear chapter filters, or browse all materials.';
@@ -374,11 +449,13 @@
         card.innerHTML = `
           <div>
             <div class="flex items-start justify-between gap-2 mb-2.5">
-              <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#a1a7a5] bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10">
-                <span class="subj-dot" data-subj="${safeSubj}"></span>
-                <span>${safeSubj}</span>
-              </span>
-              <button type="button" data-bookmark-btn="true" class="lg-spring p-1.5 rounded-lg border ${saved ? 'bg-[#14b8a6]/15 border-[#14b8a6]/40 text-[#2dd4bf]' : 'bg-[#101314] border-white/15 text-[#6d7572] hover:text-[#f4f5f4]'}" title="${saved ? 'Remove bookmark' : 'Save PDF'}" aria-label="${saved ? 'Remove bookmark' : 'Save PDF'}">
+              <div data-item-badges class="flex items-center gap-1.5 flex-wrap min-w-0">
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#a1a7a5] bg-white/[0.05] px-2.5 py-0.5 rounded-full border border-white/10">
+                  <span class="subj-dot" data-subj="${safeSubj}"></span>
+                  <span>${safeSubj}</span>
+                </span>
+              </div>
+              <button type="button" data-bookmark-btn="true" class="lg-spring p-1.5 rounded-lg border shrink-0 ${saved ? 'bg-[#14b8a6]/15 border-[#14b8a6]/40 text-[#2dd4bf]' : 'bg-[#101314] border-white/15 text-[#6d7572] hover:text-[#f4f5f4]'}" title="${saved ? 'Remove bookmark' : 'Save PDF'}" aria-label="${saved ? 'Remove bookmark' : 'Save PDF'}">
                 <svg class="w-3.5 h-3.5" fill="${saved ? 'currentColor' : 'none'}" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
               </button>
             </div>
@@ -398,7 +475,7 @@
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
             </div>
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 flex-wrap">
+              <div data-item-badges class="flex items-center gap-2 flex-wrap">
                 <span class="text-sm font-semibold text-[#f4f5f4] group-hover:text-white transition break-words">${safeNameHtml}</span>
                 <span class="inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#a1a7a5] bg-white/[0.05] px-2 py-0.5 rounded-full border border-white/10 shrink-0"><span class="subj-dot" data-subj="${safeSubj}"></span>${safeSubj}</span>
               </div>
@@ -412,6 +489,15 @@
             <span class="inline-flex items-center justify-center min-h-[38px] px-3.5 py-1.5 btn-ink-primary rounded-full text-xs font-semibold">Read PDF</span>
           </div>
         `;
+      }
+
+      const freshBadgeLabel = getFreshBadgeLabel(file);
+      if (freshBadgeLabel) {
+        const badgeContainer = card.querySelector('[data-item-badges]');
+        const badgeNode = createFreshMicroBadge(freshBadgeLabel);
+        if (badgeContainer && badgeNode) {
+          badgeContainer.appendChild(badgeNode);
+        }
       }
 
       card.addEventListener('click', () => openSecureViewer(file.fileId, file.name, file.folder, file.subject));
@@ -438,10 +524,15 @@
         fileId: r.fileId,
         name: r.name,
         folder: r.folder,
-        subject: r.subject
+        subject: r.subject,
+        year: r.year || null,
+        addedAt: r.addedAt || null
       });
     }
 
+    if (activeFreshOnly) {
+      candidates = candidates.filter(f => isFresh2026Item(f));
+    }
     if (activeSubjectFilter !== 'all') {
       candidates = candidates.filter(f => f.subject === activeSubjectFilter);
     }
@@ -452,7 +543,7 @@
     const filtered = filterFiles(activeSearchQuery, candidates);
 
     const resetBtn = document.getElementById('resetFiltersBtn');
-    const hasFilters = Boolean(activeSearchQuery.trim() || activeSubjectFilter !== 'all' || activeChapterFilter !== 'all' || activeCollectionMode !== 'all');
+    const hasFilters = Boolean(activeSearchQuery.trim() || activeSubjectFilter !== 'all' || activeChapterFilter !== 'all' || activeCollectionMode !== 'all' || activeFreshOnly);
     if (resetBtn) resetBtn.classList.toggle('hidden', !hasFilters);
 
     const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
@@ -486,12 +577,14 @@
     activeSubjectFilter = 'all';
     activeChapterFilter = 'all';
     activeCollectionMode = 'all';
+    activeFreshOnly = false;
     currentPage = 1;
     const input = document.getElementById('searchInput');
     if (input) input.value = '';
     const clearBtn = document.getElementById('clearSearchBtn');
     if (clearBtn) clearBtn.classList.add('hidden');
     applyCollectionTabStyles();
+    applyFreshToggleStyles();
     applySubjectChipStyles();
     populateChapterDropdown();
     applyFiltersAndRender();
@@ -1358,6 +1451,8 @@
       if (params.get('q')) activeSearchQuery = params.get('q');
       const colParam = (params.get('collection') || '').toLowerCase();
       if (['all', 'bookmarks', 'recent'].includes(colParam)) activeCollectionMode = colParam;
+      const freshParam = (params.get('fresh') || '').toLowerCase();
+      if (freshParam === '1' || freshParam === 'true' || preset === '2026-27') activeFreshOnly = true;
       const autoOpenFileId = params.get('file') || '';
 
       const searchInput = document.getElementById('searchInput');
@@ -1406,6 +1501,18 @@
           syncUrlParams();
         });
       });
+
+      const freshFilterBtn = document.getElementById('fresh2027FilterBtn');
+      if (freshFilterBtn) {
+        freshFilterBtn.addEventListener('click', () => {
+          activeFreshOnly = !activeFreshOnly;
+          currentPage = 1;
+          applyFreshToggleStyles();
+          populateChapterDropdown();
+          applyFiltersAndRender();
+          syncUrlParams();
+        });
+      }
 
       document.querySelectorAll('.subject-chip').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -1479,6 +1586,7 @@
       if (loadingEl) loadingEl.classList.add('hidden');
       updateCounters();
       applyCollectionTabStyles();
+      applyFreshToggleStyles();
       applySubjectChipStyles();
       populateChapterDropdown();
       applyFiltersAndRender();
@@ -1499,6 +1607,7 @@
 
   const PodhaVaultViewer = {
     PDF_RANGE_CHUNK_SIZE,
+    FRESH_WINDOW_DAYS,
     ZOOM_STEPS,
     MIN_ZOOM_FACTOR,
     MAX_ZOOM_FACTOR,
@@ -1508,7 +1617,11 @@
     computePdfPageLayout,
     sanitizeDownloadFilename,
     formatViewerSubtitle,
-    formatViewerErrorMessage
+    formatViewerErrorMessage,
+    isRecentAddedAt,
+    getFreshBadgeLabel,
+    isFresh2026Item,
+    createFreshMicroBadge
   };
 
   global.PodhaVaultViewer = PodhaVaultViewer;
