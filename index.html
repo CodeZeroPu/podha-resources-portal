@@ -46,6 +46,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="/js/world-tree-canvas.js" defer></script>
   <script src="/js/core.js" defer></script>
+  <script src="/js/countdown.js" defer></script>
+  <script src="/js/support.js" defer></script>
   <script src="/js/chat.js" defer></script>
   <script src="/js/home.js" defer></script>
 </head>
@@ -93,6 +95,18 @@
           <span>Saved</span>
           <span data-saved-count class="font-mono tabular-nums text-[11px] text-[#a1a7a5]">0</span>
         </a>
+
+        <button
+          type="button"
+          data-open-support
+          title="Support PoDha (Optional)"
+          aria-label="Support PoDha"
+          class="inline-flex items-center justify-center w-8 h-8 rounded-full btn-ink-secondary text-[#a1a7a5] hover:text-[#f4f5f4] lg-spring"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+          </svg>
+        </button>
 
         <div id="communityHeaderControls" class="hidden items-center gap-1.5">
           <button
@@ -218,6 +232,9 @@
             <a href="/vault?q=Julius+Caesar" class="obs-chip lg-spring px-3 py-1 rounded-full text-xs font-medium">Julius Caesar</a>
             <a href="/vault?q=Topography" class="obs-chip lg-spring px-3 py-1 rounded-full text-xs font-medium">Topography</a>
           </div>
+
+          <!-- Aesthetic ICSE 2027 Board Exam Countdown Card -->
+          <div data-countdown-mount="hero" class="max-w-[540px] pt-1" aria-label="ICSE 2027 Board Exam Countdown"></div>
         </div>
 
         <!-- Subtle Scroll Cue Leading into Subterranean Roots -->
@@ -381,6 +398,7 @@
             <a href="/goals" class="hover:text-[#f4f5f4]">Daily Goals</a>
             <a href="/videos" class="hover:text-[#f4f5f4]">Videos</a>
             <a href="/dashboard" class="hover:text-[#f4f5f4]">Dashboard</a>
+            <button type="button" data-open-support class="hover:text-[#f4f5f4] transition">Support PoDha</button>
             <a href="/privacy.html" class="text-[#f4f5f4] hover:underline font-medium">Privacy Policy</a>
           </div>
         </footer>
@@ -428,7 +446,7 @@
         <div id="chatMessagesList" class="space-y-2"></div>
       </div>
 
-      <div class="p-3 border-t border-white/10 shrink-0" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom));">
+      <div class="chat-composer-shell p-3 border-t border-white/10 shrink-0" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom));">
         <div id="chatComposerGuest" class="text-center space-y-2">
           <p class="text-xs text-[#a1a7a5]">Sign in with Google to join the study chat.</p>
           <button type="button" id="chatGuestSignInBtn" class="w-full min-h-[42px] rounded-xl btn-ink-primary text-xs font-semibold lg-spring">
@@ -441,20 +459,20 @@
         </div>
 
         <div id="chatComposerActive" class="hidden space-y-1.5">
-          <div class="flex items-center gap-2">
-            <input
+          <div class="flex items-end gap-2">
+            <textarea
               id="chatMessageInput"
-              type="text"
+              rows="1"
               maxlength="300"
               placeholder="Ask a doubt or share a tip..."
-              class="flex-1 min-w-0 px-3 min-h-[42px] rounded-xl obs-input text-sm"
-            >
+              class="chat-composer-textarea flex-1 min-w-0 px-3 py-2.5 rounded-xl obs-input text-sm"
+            ></textarea>
             <button type="button" id="chatSendBtn" class="px-3.5 min-h-[42px] rounded-xl btn-ink-primary text-xs font-semibold shrink-0 lg-spring">
               Send
             </button>
           </div>
           <div class="flex items-center justify-between text-[10px] text-[#6d7572] px-0.5">
-            <span>4s slow mode &middot; Stay respectful</span>
+            <span>Enter to send &middot; Shift+Enter newline</span>
             <span id="chatCharCount" class="font-mono tabular-nums">0/300</span>
           </div>
         </div>

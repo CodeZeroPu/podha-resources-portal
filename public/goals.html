@@ -35,6 +35,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="/js/world-tree-canvas.js" defer></script>
   <script src="/js/core.js" defer></script>
+  <script src="/js/countdown.js" defer></script>
+  <script src="/js/support.js" defer></script>
   <script src="/js/chat.js" defer></script>
   <script src="/js/goals.js" defer></script>
 </head>
@@ -113,6 +115,9 @@
 
   <div id="appWorkspaceShell" class="flex-1 flex flex-col md:flex-row min-w-0 max-w-[1380px] w-full mx-auto">
     <main class="flex-1 min-w-0 px-3.5 sm:px-6 pt-5 md:pt-7 lg-main-mobile-pad space-y-5 max-w-4xl">
+
+      <!-- Compact ICSE 2027 Board Exam Countdown Strip -->
+      <section data-countdown-mount="strip" aria-label="ICSE 2027 Exam Countdown"></section>
 
       <!-- Progress Ring + Streak + Last 7 Days Card -->
       <section class="lg-surface-card rounded-[24px] p-5 sm:p-6 space-y-5">
@@ -231,6 +236,7 @@
           <a href="/vault" class="hover:text-[#f4f5f4]">PDF Vault</a>
           <a href="/prep" class="hover:text-[#f4f5f4]">Prep Tracker</a>
           <a href="/dashboard" class="hover:text-[#f4f5f4]">Dashboard</a>
+          <button type="button" data-open-support class="hover:text-[#f4f5f4] transition">Support PoDha</button>
           <a href="/privacy.html" class="text-[#f4f5f4] hover:underline font-medium">Privacy Policy</a>
         </div>
       </footer>
@@ -263,19 +269,19 @@
         <div id="chatEmptyState" class="hidden text-center py-8 text-xs text-[#6d7572]">No messages in this room yet. Start a discussion.</div>
         <div id="chatMessagesList" class="space-y-2"></div>
       </div>
-      <div class="p-3 border-t border-white/10 shrink-0" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom));">
+      <div class="chat-composer-shell p-3 border-t border-white/10 shrink-0" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom));">
         <div id="chatComposerGuest" class="text-center space-y-2">
           <p class="text-xs text-[#a1a7a5]">Sign in with Google to join the study chat.</p>
           <button type="button" id="chatGuestSignInBtn" class="w-full min-h-[42px] rounded-xl btn-ink-primary text-xs font-semibold lg-spring">Sign in with Google</button>
         </div>
         <div id="chatComposerMuted" class="hidden rounded-xl bg-rose-500/15 border border-rose-400/30 px-3 py-2.5 text-xs text-rose-300 font-medium text-center">Your account is currently muted by a moderator.</div>
         <div id="chatComposerActive" class="hidden space-y-1.5">
-          <div class="flex items-center gap-2">
-            <input id="chatMessageInput" type="text" maxlength="300" placeholder="Ask a doubt or share a tip..." class="flex-1 min-w-0 px-3 min-h-[42px] rounded-xl obs-input text-sm">
+          <div class="flex items-end gap-2">
+            <textarea id="chatMessageInput" rows="1" maxlength="300" placeholder="Ask a doubt or share a tip..." class="chat-composer-textarea flex-1 min-w-0 px-3 py-2.5 rounded-xl obs-input text-sm"></textarea>
             <button type="button" id="chatSendBtn" class="px-3.5 min-h-[42px] rounded-xl btn-ink-primary text-xs font-semibold shrink-0 lg-spring">Send</button>
           </div>
           <div class="flex items-center justify-between text-[10px] text-[#6d7572] px-0.5">
-            <span>4s slow mode &middot; Stay respectful</span>
+            <span>Enter to send &middot; Shift+Enter newline</span>
             <span id="chatCharCount" class="font-mono tabular-nums">0/300</span>
           </div>
         </div>
