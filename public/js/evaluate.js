@@ -1,11 +1,12 @@
 /**
  * PoDha ICSE — Dedicated CISCE AI Answer Script Evaluator & Test Analytics (js/evaluate.js)
  *
- * Security, Speed & Mobile Guarantees:
+ * Security, Accuracy, Speed & Mobile Guarantees:
  *  - 100% XSS-safe DOM & inline SVG rendering (createElement / createElementNS + textContent ONLY; ZERO innerHTML)
- *  - Client-side PDF.js text extraction + offscreen <canvas> JPEG compression (<= 1280px, adaptive 0.75 -> 0.62)
+ *  - EXIF-aware image decoding (createImageBitmap imageOrientation: 'from-image' + Image fallback)
+ *  - Crisp <= 1500px JPEG compression @ 0.80 (adaptive step-down to 0.68 above 4.0 MB) + per-page ↻ Rotate 90° control
+ *  - Honest Partial-Script score display, mutually exclusive question filter chips, and null-safe SVG trend lines
  *  - Zero raw photo storage: compressed images exist in memory only during POST /api/ai-evaluate
- *  - Hosted Razorpay UPI Starter Pack link integration (zero external checkout scripts; CSP verbatim)
  */
 (function () {
   'use strict';
@@ -14,10 +15,10 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const MAX_SCRIPT_PAGES = 12;
   const MAX_REF_PAGES = 4;
-  const TARGET_MAX_EDGE = 1280;
-  const PRIMARY_JPEG_QUALITY = 0.75;
-  const ADAPTIVE_JPEG_QUALITY = 0.62;
-  const ADAPTIVE_BASE64_THRESHOLD = Math.floor(3.8 * 1024 * 1024);
+  const TARGET_MAX_EDGE = 1500;
+  const PRIMARY_JPEG_QUALITY = 0.80;
+  const ADAPTIVE_JPEG_QUALITY = 0.68;
+  const ADAPTIVE_BASE64_THRESHOLD = Math.floor(4.0 * 1024 * 1024);
 
   const MISTAKE_LABELS = {
     conceptual_gap: 'Conceptual Gap',
@@ -34,12 +35,13 @@
   let podhaRecentPapers = [];
   let selectedPodhaPaperId = '';
 
+  let uploadedQpFileName = '';
   let uploadedQpText = '';
-  let uploadedQpImages = []; // [{ mimeType, data }]
+  let uploadedQpPages = []; // [{ id, mimeType, data, previewUrl, canvas, recompressed }]
   let uploadedKeyText = '';
-  let uploadedKeyImages = []; // [{ mimeType, data }]
+  let uploadedKeyPages = []; // [{ id, mimeType, data, previewUrl, canvas, recompressed }]
 
-  // [{ id, label, mimeType, data, previewUrl, canvasSource }]
+  // [{ id, mimeType, data, previewUrl, canvas, recompressed }]
   let scriptPages = [];
   let pageIdSeq = 1;
 
@@ -62,7 +64,7 @@
   let analyticsData = null;
   let analyticsSubjectFilter = 'all';
   let activeReport = null;
-  let activeQuestionFilter = 'all'; // 'all' | 'lost' | 'partial' | 'correct'
+  let activeQuestionFilter = 'all'; // 'all' | 'correct' | 'partial' | 'incorrect' | 'unattempted'
   let pendingDeleteEvalId = null;
 
   let hydratedUserId = null;
@@ -205,9 +207,9 @@
   }
 
   // ==========================================================================
-  // CLIENT-SIDE CANVAS IMAGE COMPRESSION & PDF.JS EXTRACTION
+  // EXIF-AWARE CLIENT-SIDE CANVAS COMPRESSION, 90° ROTATION & PDF.JS EXTRACTION
   // ==========================================================================
-  function loadImageFromFile(file) {
+  function loadImageElementFallback(file) {
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(file);
       const img = new Image();
@@ -221,6 +223,38 @@
       };
       img.src = url;
     });
+  }
+
+  /**
+   * Decodes an uploaded photo while respecting EXIF camera orientation tags
+   * (`createImageBitmap(file, { imageOrientation: 'from-image' })` with safe `new Image()` fallback).
+   */
+  async function loadOrientedDrawableFromFile(file) {
+    if (typeof window !== 'undefined' && typeof window.createImageBitmap === 'function') {
+      try {
+        const bitmap = await window.createImageBitmap(file, { imageOrientation: 'from-image' });
+        return {
+          drawable: bitmap,
+          width: bitmap.width,
+          height: bitmap.height,
+          cleanup: () => {
+            try {
+              if (typeof bitmap.close === 'function') bitmap.close();
+            } catch (_) {}
+          }
+        };
+      } catch (_) {
+        // Fall back cleanly to HTMLImageElement if createImageBitmap options are unsupported
+      }
+    }
+
+    const img = await loadImageElementFallback(file);
+    return {
+      drawable: img,
+      width: img.naturalWidth || img.width,
+      height: img.naturalHeight || img.height,
+      cleanup: () => {}
+    };
   }
 
   function renderSourceToCompressedCanvas(drawable, srcWidth, srcHeight, maxEdge = TARGET_MAX_EDGE) {
@@ -237,6 +271,21 @@
     return canvas;
   }
 
+  function rotateCanvas90Clockwise(srcCanvas) {
+    const w = srcCanvas.width || 1;
+    const h = srcCanvas.height || 1;
+    const rotated = document.createElement('canvas');
+    rotated.width = h;
+    rotated.height = w;
+    const ctx = rotated.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, rotated.width, rotated.height);
+    ctx.translate(rotated.width, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(srcCanvas, 0, 0);
+    return rotated;
+  }
+
   function canvasToJpegPayload(canvas, quality) {
     const dataUrl = canvas.toDataURL('image/jpeg', quality);
     const commaIdx = dataUrl.indexOf(',');
@@ -248,9 +297,20 @@
     };
   }
 
+  function rotatePageEntryInPlace(pageEntry) {
+    if (!pageEntry || !pageEntry.canvas) return;
+    const rotatedCanvas = rotateCanvas90Clockwise(pageEntry.canvas);
+    const quality = pageEntry.recompressed ? ADAPTIVE_JPEG_QUALITY : PRIMARY_JPEG_QUALITY;
+    const encoded = canvasToJpegPayload(rotatedCanvas, quality);
+    pageEntry.canvas = rotatedCanvas;
+    pageEntry.mimeType = encoded.mimeType;
+    pageEntry.data = encoded.data;
+    pageEntry.previewUrl = encoded.dataUrl;
+  }
+
   async function processReferenceFiles(fileList, maxPages) {
     const files = Array.from(fileList || []);
-    if (files.length === 0) return { text: '', images: [] };
+    if (files.length === 0) return { text: '', pages: [], fileName: '' };
 
     const firstPdf = files.find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
     if (firstPdf) {
@@ -276,16 +336,22 @@
 
         const nonSpaceLen = extracted.replace(/\s+/g, '').length;
         if (nonSpaceLen >= 120) {
-          return { text: extracted.slice(0, 23500), images: [], pageCount: pdfDoc.numPages, mode: 'text' };
+          return {
+            text: extracted.slice(0, 23500),
+            pages: [],
+            pageCount: pdfDoc.numPages,
+            mode: 'text',
+            fileName: firstPdf.name || ''
+          };
         }
 
-        // Scanned PDF (< 120 chars of embedded text) -> render up to maxPages to compressed JPEG
+        // Scanned PDF (< 120 chars of embedded text) -> render up to maxPages to crisp <= 1500px JPEG
         const renderCount = Math.min(pdfDoc.numPages, maxPages);
-        const images = [];
+        const pages = [];
         for (let p = 1; p <= renderCount; p++) {
           const page = await pdfDoc.getPage(p);
           const baseVp = page.getViewport({ scale: 1 });
-          const fitScale = Math.min(2.0, TARGET_MAX_EDGE / Math.max(baseVp.width, baseVp.height));
+          const fitScale = Math.min(2.2, TARGET_MAX_EDGE / Math.max(baseVp.width, baseVp.height));
           const vp = page.getViewport({ scale: fitScale });
           const canvas = document.createElement('canvas');
           canvas.width = Math.max(1, Math.round(vp.width));
@@ -295,9 +361,22 @@
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvasContext: ctx, viewport: vp }).promise;
           const encoded = canvasToJpegPayload(canvas, PRIMARY_JPEG_QUALITY);
-          images.push({ mimeType: encoded.mimeType, data: encoded.data });
+          pages.push({
+            id: `ref_${pageIdSeq++}`,
+            mimeType: encoded.mimeType,
+            data: encoded.data,
+            previewUrl: encoded.dataUrl,
+            canvas,
+            recompressed: false
+          });
         }
-        return { text: '', images, pageCount: renderCount, mode: 'scanned_pdf' };
+        return {
+          text: '',
+          pages,
+          pageCount: renderCount,
+          mode: 'scanned_pdf',
+          fileName: firstPdf.name || ''
+        };
       } finally {
         await pdfDoc.destroy().catch(() => {});
       }
@@ -312,33 +391,61 @@
       throw new Error('Unsupported file format. Upload a PDF, JPEG, PNG, or WebP file.');
     }
 
-    const images = [];
+    const pages = [];
     for (const imgFile of imageFiles) {
-      const img = await loadImageFromFile(imgFile);
-      const canvas = renderSourceToCompressedCanvas(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
-      const encoded = canvasToJpegPayload(canvas, PRIMARY_JPEG_QUALITY);
-      images.push({ mimeType: encoded.mimeType, data: encoded.data });
+      const oriented = await loadOrientedDrawableFromFile(imgFile);
+      try {
+        const canvas = renderSourceToCompressedCanvas(oriented.drawable, oriented.width, oriented.height);
+        const encoded = canvasToJpegPayload(canvas, PRIMARY_JPEG_QUALITY);
+        pages.push({
+          id: `ref_${pageIdSeq++}`,
+          mimeType: encoded.mimeType,
+          data: encoded.data,
+          previewUrl: encoded.dataUrl,
+          canvas,
+          recompressed: false
+        });
+      } finally {
+        oriented.cleanup();
+      }
     }
-    return { text: '', images, pageCount: images.length, mode: 'images' };
+    return {
+      text: '',
+      pages,
+      pageCount: pages.length,
+      mode: 'images',
+      fileName: imageFiles[0] ? imageFiles[0].name : ''
+    };
+  }
+
+  function getTotalBase64Chars() {
+    const qpChars = uploadedQpPages.reduce((acc, im) => acc + im.data.length, 0);
+    const keyChars = uploadedKeyPages.reduce((acc, im) => acc + im.data.length, 0);
+    const scriptChars = scriptPages.reduce((acc, pg) => acc + pg.data.length, 0);
+    return qpChars + keyChars + scriptChars;
   }
 
   function applyAdaptiveRecompressionIfNeeded() {
-    const qpChars = uploadedQpImages.reduce((acc, im) => acc + im.data.length, 0);
-    const keyChars = uploadedKeyImages.reduce((acc, im) => acc + im.data.length, 0);
-    const scriptChars = scriptPages.reduce((acc, pg) => acc + pg.data.length, 0);
+    if (getTotalBase64Chars() <= ADAPTIVE_BASE64_THRESHOLD) return;
 
-    if (qpChars + keyChars + scriptChars <= ADAPTIVE_BASE64_THRESHOLD) return;
+    const recompressList = (list, targetEdge) => {
+      list.forEach(pg => {
+        if (pg.canvas && !pg.recompressed) {
+          const smallerCanvas = renderSourceToCompressedCanvas(pg.canvas, pg.canvas.width, pg.canvas.height, targetEdge);
+          const encoded = canvasToJpegPayload(smallerCanvas, ADAPTIVE_JPEG_QUALITY);
+          pg.canvas = smallerCanvas;
+          pg.data = encoded.data;
+          pg.previewUrl = encoded.dataUrl;
+          pg.recompressed = true;
+        }
+      });
+    };
 
-    scriptPages.forEach(pg => {
-      if (pg.canvas && !pg.recompressed) {
-        const smallerCanvas = renderSourceToCompressedCanvas(pg.canvas, pg.canvas.width, pg.canvas.height, 1120);
-        const encoded = canvasToJpegPayload(smallerCanvas, ADAPTIVE_JPEG_QUALITY);
-        pg.canvas = smallerCanvas;
-        pg.data = encoded.data;
-        pg.previewUrl = encoded.dataUrl;
-        pg.recompressed = true;
-      }
-    });
+    recompressList(scriptPages, 1280);
+    if (getTotalBase64Chars() > ADAPTIVE_BASE64_THRESHOLD) {
+      recompressList(uploadedQpPages, 1280);
+      recompressList(uploadedKeyPages, 1280);
+    }
   }
 
   async function appendScriptFiles(fileList) {
@@ -365,7 +472,7 @@
           for (let p = 1; p <= maxToRender; p++) {
             const page = await pdfDoc.getPage(p);
             const baseVp = page.getViewport({ scale: 1 });
-            const fitScale = Math.min(2.0, TARGET_MAX_EDGE / Math.max(baseVp.width, baseVp.height));
+            const fitScale = Math.min(2.2, TARGET_MAX_EDGE / Math.max(baseVp.width, baseVp.height));
             const vp = page.getViewport({ scale: fitScale });
             const canvas = document.createElement('canvas');
             canvas.width = Math.max(1, Math.round(vp.width));
@@ -388,17 +495,21 @@
           await pdfDoc.destroy().catch(() => {});
         }
       } else if (/^image\/(jpeg|png|webp)$/i.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name)) {
-        const img = await loadImageFromFile(file);
-        const canvas = renderSourceToCompressedCanvas(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
-        const encoded = canvasToJpegPayload(canvas, PRIMARY_JPEG_QUALITY);
-        scriptPages.push({
-          id: `sp_${pageIdSeq++}`,
-          mimeType: encoded.mimeType,
-          data: encoded.data,
-          previewUrl: encoded.dataUrl,
-          canvas,
-          recompressed: false
-        });
+        const oriented = await loadOrientedDrawableFromFile(file);
+        try {
+          const canvas = renderSourceToCompressedCanvas(oriented.drawable, oriented.width, oriented.height);
+          const encoded = canvasToJpegPayload(canvas, PRIMARY_JPEG_QUALITY);
+          scriptPages.push({
+            id: `sp_${pageIdSeq++}`,
+            mimeType: encoded.mimeType,
+            data: encoded.data,
+            previewUrl: encoded.dataUrl,
+            canvas,
+            recompressed: false
+          });
+        } finally {
+          oriented.cleanup();
+        }
       } else {
         throw new Error(`Unsupported file "${file.name}". Upload JPEG, PNG, WebP, or PDF.`);
       }
@@ -406,6 +517,8 @@
 
     applyAdaptiveRecompressionIfNeeded();
     renderScriptThumbnails();
+    renderReferenceThumbnails('qp');
+    renderReferenceThumbnails('key');
     renderQuotaAndStarterPack();
   }
 
@@ -478,7 +591,7 @@
       const opt = document.createElement('option');
       opt.value = p.id;
       const chCount = Array.isArray(p.chapters) ? p.chapters.length : 0;
-      opt.textContent = `${p.subject} — ${p.marks} Marks (${chCount} ch · ${p.difficulty || 'board'})`;
+      opt.textContent = `${p.subject} \u2014 ${p.marks} Marks (${chCount} ch \u00B7 ${p.difficulty || 'board'})`;
       if (p.id === selectedPodhaPaperId) opt.selected = true;
       sel.appendChild(opt);
     });
@@ -510,6 +623,87 @@
     if (uploadPanel) uploadPanel.classList.toggle('hidden', isPodha);
   }
 
+  function renderReferenceThumbnails(kind) {
+    const isQp = kind === 'qp';
+    const pages = isQp ? uploadedQpPages : uploadedKeyPages;
+    const grid = document.getElementById(isQp ? 'evalQpThumbsGrid' : 'evalKeyThumbsGrid');
+    const statusEl = document.getElementById(isQp ? 'evalQpStatusText' : 'evalKeyStatusText');
+    const clearBtn = document.getElementById(isQp ? 'evalClearQpBtn' : 'evalClearKeyBtn');
+
+    if (grid) {
+      grid.replaceChildren();
+      grid.classList.toggle('hidden', pages.length === 0);
+
+      pages.forEach((pg, idx) => {
+        const card = document.createElement('div');
+        card.className = 'rounded-lg bg-black/50 border border-white/12 p-1.5 space-y-1 flex flex-col';
+
+        const imgWrap = document.createElement('div');
+        imgWrap.className = 'relative aspect-[3/4] rounded overflow-hidden bg-black/60';
+        const img = document.createElement('img');
+        img.src = pg.previewUrl;
+        img.alt = `${isQp ? 'Question paper' : 'Answer key'} page ${idx + 1}`;
+        img.className = 'w-full h-full object-cover';
+
+        const numTag = document.createElement('span');
+        numTag.className = 'absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/80 border border-white/15 font-mono tabular-nums text-[9.5px] font-bold text-[#f4f5f4]';
+        numTag.textContent = `P${idx + 1}`;
+
+        imgWrap.appendChild(img);
+        imgWrap.appendChild(numTag);
+
+        const controls = document.createElement('div');
+        controls.className = 'flex items-center justify-between gap-1';
+
+        const rotBtn = document.createElement('button');
+        rotBtn.type = 'button';
+        rotBtn.className = 'px-1.5 h-6 rounded bg-white/[0.08] hover:bg-white/15 text-[10.5px] font-semibold text-[#2dd4bf] inline-flex items-center gap-0.5';
+        rotBtn.title = 'Rotate 90\u00B0 clockwise';
+        rotBtn.setAttribute('aria-label', `Rotate ${isQp ? 'question paper' : 'answer key'} page ${idx + 1} 90 degrees clockwise`);
+        rotBtn.textContent = '\u21BB 90\u00B0';
+        rotBtn.addEventListener('click', () => {
+          rotatePageEntryInPlace(pg);
+          applyAdaptiveRecompressionIfNeeded();
+          renderReferenceThumbnails(kind);
+          renderScriptThumbnails();
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'px-1.5 h-6 rounded bg-rose-500/15 hover:bg-rose-500/25 text-[10px] font-semibold text-rose-300';
+        delBtn.title = 'Remove page';
+        delBtn.textContent = '\u00D7';
+        delBtn.addEventListener('click', () => {
+          pages.splice(idx, 1);
+          renderReferenceThumbnails(kind);
+          renderQuotaAndStarterPack();
+        });
+
+        controls.appendChild(rotBtn);
+        controls.appendChild(delBtn);
+        card.appendChild(imgWrap);
+        card.appendChild(controls);
+        grid.appendChild(card);
+      });
+    }
+
+    const hasText = isQp ? Boolean(uploadedQpText) : Boolean(uploadedKeyText);
+    if (!hasText && statusEl) {
+      if (pages.length > 0) {
+        const b64Chars = pages.reduce((sum, pg) => sum + pg.data.length, 0);
+        statusEl.textContent = `${pages.length} page image(s) ready \u2022 ${formatBytesFromBase64Chars(b64Chars)}`;
+      } else {
+        statusEl.textContent = isQp
+          ? 'No question paper uploaded yet.'
+          : 'Optional \u2014 CISCE rubric used if omitted.';
+      }
+    }
+
+    if (clearBtn) {
+      clearBtn.classList.toggle('hidden', !hasText && pages.length === 0);
+    }
+  }
+
   function renderScriptThumbnails() {
     const grid = document.getElementById('evalScriptThumbsGrid');
     const sizeBadge = document.getElementById('evalScriptSizeBadge');
@@ -539,11 +733,27 @@
       img.src = pg.previewUrl;
       img.alt = `Answer script page ${idx + 1}`;
       img.className = 'w-full h-full object-cover';
+
       const numTag = document.createElement('span');
       numTag.className = 'absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 border border-white/15 font-mono tabular-nums text-[10px] font-bold text-[#f4f5f4]';
       numTag.textContent = `P${idx + 1}`;
+
+      const rotOverlayBtn = document.createElement('button');
+      rotOverlayBtn.type = 'button';
+      rotOverlayBtn.className = 'absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 hover:bg-black border border-[#2dd4bf]/40 font-mono text-[10.5px] font-bold text-[#2dd4bf] lg-spring';
+      rotOverlayBtn.title = 'Rotate 90\u00B0 clockwise';
+      rotOverlayBtn.setAttribute('aria-label', `Rotate page ${idx + 1} 90 degrees clockwise`);
+      rotOverlayBtn.textContent = '\u21BB';
+      rotOverlayBtn.addEventListener('click', () => {
+        rotatePageEntryInPlace(pg);
+        applyAdaptiveRecompressionIfNeeded();
+        renderScriptThumbnails();
+        renderQuotaAndStarterPack();
+      });
+
       imgWrap.appendChild(img);
       imgWrap.appendChild(numTag);
+      imgWrap.appendChild(rotOverlayBtn);
 
       const controls = document.createElement('div');
       controls.className = 'flex items-center justify-between gap-1';
@@ -579,8 +789,22 @@
         renderScriptThumbnails();
       });
 
+      const rotBtn = document.createElement('button');
+      rotBtn.type = 'button';
+      rotBtn.className = 'w-6 h-6 rounded bg-white/[0.06] hover:bg-white/15 text-[11.5px] font-bold text-[#2dd4bf]';
+      rotBtn.textContent = '\u21BB';
+      rotBtn.title = 'Rotate 90\u00B0 clockwise';
+      rotBtn.setAttribute('aria-label', `Rotate page ${idx + 1} 90 degrees`);
+      rotBtn.addEventListener('click', () => {
+        rotatePageEntryInPlace(pg);
+        applyAdaptiveRecompressionIfNeeded();
+        renderScriptThumbnails();
+        renderQuotaAndStarterPack();
+      });
+
       leftBtns.appendChild(prevBtn);
       leftBtns.appendChild(nextBtn);
+      leftBtns.appendChild(rotBtn);
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -680,7 +904,7 @@
 
     const hasQp = qpMode === 'podha'
       ? Boolean(selectedPodhaPaperId)
-      : Boolean(uploadedQpText || uploadedQpImages.length > 0);
+      : Boolean(uploadedQpText || uploadedQpPages.length > 0);
     const hasScript = scriptPages.length > 0;
     const quotaDepleted = evalQuota.remaining <= 0 && !evalQuota.globalExhausted && wallet.evalCredits <= 0;
     const poolBlocked = evalQuota.globalExhausted && wallet.evalCredits <= 0;
@@ -701,6 +925,27 @@
     return `/papers?${params.toString()}`;
   }
 
+  function getQuestionStatusBucket(q) {
+    if (!q || q.attempted === false || q.status === 'unattempted') {
+      return 'unattempted';
+    }
+    const max = Number(q.maxMarks) || 0;
+    const awarded = Number(q.awardedMarks) || 0;
+    if (q.status === 'correct' || (max > 0 && awarded >= max)) {
+      return 'correct';
+    }
+    if (q.status === 'incorrect' || awarded <= 0) {
+      return 'incorrect';
+    }
+    return 'partial';
+  }
+
+  function isOneMarkMcqQuestion(q) {
+    if (!q) return false;
+    if (q.isMcq === true && Number(q.maxMarks) <= 1) return true;
+    return Number(q.maxMarks) === 1 && /^Q(?:uestion)?\s*1\s*\(/i.test(String(q.questionNumber || ''));
+  }
+
   /**
    * Renders the Checked Script Report into #evalReportMount using 100% XSS-safe
    * createElement / createElementNS + textContent (zero innerHTML).
@@ -714,6 +959,14 @@
     section.classList.remove('hidden');
     mount.replaceChildren();
 
+    const isPartialScript = Boolean(report.isPartialScript);
+    const displayMaxMarks = isPartialScript
+      ? (Number(report.attemptedMaxMarks) || Number(report.maxMarks) || 0)
+      : (Number(report.maxMarks) || 0);
+    const displayPct = isPartialScript
+      ? Math.min(100, Math.max(0, Number(report.attemptedPercentage ?? report.percentage) || 0))
+      : Math.min(100, Math.max(0, Number(report.percentage) || 0));
+
     // 1. Top Score & Examiner Summary Hero
     const hero = document.createElement('div');
     hero.className = 'flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-5 border-b border-white/10';
@@ -722,10 +975,9 @@
     scoreLeft.className = 'flex items-center gap-4';
 
     // Crisp SVG Score Ring
-    const pct = Math.min(100, Math.max(0, Number(report.percentage) || 0));
     const radius = 34;
     const circum = 2 * Math.PI * radius;
-    const dashOffset = circum - (pct / 100) * circum;
+    const dashOffset = circum - (displayPct / 100) * circum;
 
     const ringWrap = document.createElement('div');
     ringWrap.className = 'relative w-20 h-20 flex items-center justify-center shrink-0';
@@ -746,7 +998,7 @@
     fgCircle.setAttribute('cy', '42');
     fgCircle.setAttribute('r', String(radius));
     fgCircle.setAttribute('fill', 'none');
-    fgCircle.setAttribute('stroke', pct >= 75 ? '#14b8a6' : (pct >= 50 ? '#38bdf8' : '#fbbf24'));
+    fgCircle.setAttribute('stroke', displayPct >= 75 ? '#14b8a6' : (displayPct >= 50 ? '#38bdf8' : '#fbbf24'));
     fgCircle.setAttribute('stroke-width', '6');
     fgCircle.setAttribute('stroke-linecap', 'round');
     fgCircle.setAttribute('stroke-dasharray', String(circum.toFixed(2)));
@@ -757,7 +1009,7 @@
 
     const ringLabel = document.createElement('span');
     ringLabel.className = 'absolute font-mono tabular-nums text-sm font-extrabold text-[#f4f5f4]';
-    ringLabel.textContent = `${pct.toFixed(1)}%`;
+    ringLabel.textContent = `${displayPct.toFixed(1)}%`;
     ringWrap.appendChild(svg);
     ringWrap.appendChild(ringLabel);
 
@@ -770,23 +1022,29 @@
     const subjPill = document.createElement('span');
     subjPill.className = 'px-2.5 py-0.5 rounded-full bg-[#14b8a6]/15 border border-[#14b8a6]/35 text-[10px] font-mono font-bold uppercase text-[#2dd4bf]';
     subjPill.textContent = String(report.subject || 'ICSE');
+    pillRow.appendChild(subjPill);
+
+    if (isPartialScript) {
+      const partialPill = document.createElement('span');
+      partialPill.className = 'px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] font-mono font-bold text-amber-200';
+      partialPill.textContent = 'Partial Script Checked';
+      pillRow.appendChild(partialPill);
+    }
 
     const confMap = {
       high: { text: 'High Readability', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30' },
       medium: { text: 'Medium Readability', cls: 'bg-amber-500/15 text-amber-300 border-amber-400/30' },
-      low: { text: 'Low Readability (Blurry Scan)', cls: 'bg-rose-500/15 text-rose-300 border-rose-400/30' }
+      low: { text: 'Low Readability (Check Orientation)', cls: 'bg-rose-500/15 text-rose-300 border-rose-400/30' }
     };
     const confInfo = confMap[report.readabilityConfidence] || confMap.medium;
     const confPill = document.createElement('span');
     confPill.className = `px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-semibold ${confInfo.cls}`;
     confPill.textContent = confInfo.text;
+    pillRow.appendChild(confPill);
 
     const srcPill = document.createElement('span');
     srcPill.className = 'px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[10px] font-mono text-[#a1a7a5]';
     srcPill.textContent = billingSource === 'paid' ? 'Starter Pack Credit' : 'AI Estimated CISCE Score';
-
-    pillRow.appendChild(subjPill);
-    pillRow.appendChild(confPill);
     pillRow.appendChild(srcPill);
 
     const h3 = document.createElement('h3');
@@ -795,11 +1053,20 @@
 
     const marksLine = document.createElement('div');
     marksLine.className = 'font-mono tabular-nums text-sm font-bold text-[#2dd4bf]';
-    marksLine.textContent = `Awarded: ${report.awardedMarks} / ${report.maxMarks} Marks`;
+    marksLine.textContent = isPartialScript
+      ? `Awarded: ${report.awardedMarks} / ${displayMaxMarks} Attempted (${displayPct.toFixed(1)}%)`
+      : `Awarded: ${report.awardedMarks} / ${displayMaxMarks} Marks (${displayPct.toFixed(1)}%)`;
 
     titleMeta.appendChild(pillRow);
     titleMeta.appendChild(h3);
     titleMeta.appendChild(marksLine);
+
+    if (isPartialScript && Number(report.paperMaxMarks) > displayMaxMarks) {
+      const subMarks = document.createElement('div');
+      subMarks.className = 'text-[11px] font-mono text-[#a1a7a5]';
+      subMarks.textContent = `Paper total: ${report.paperMaxMarks} marks \u2014 unuploaded sections excluded`;
+      titleMeta.appendChild(subMarks);
+    }
 
     scoreLeft.appendChild(ringWrap);
     scoreLeft.appendChild(titleMeta);
@@ -819,7 +1086,7 @@
     hero.appendChild(summaryBox);
     mount.appendChild(hero);
 
-    // 2. Section A vs Section B Comparison Bars
+    // 2. Section A vs Section B Comparison Bars (Null-Safe for Unattempted Sections)
     const secGrid = document.createElement('div');
     secGrid.className = 'grid grid-cols-1 md:grid-cols-2 gap-3.5';
     const sb = report.sectionBreakdown || {};
@@ -827,8 +1094,16 @@
     [['Section A (Compulsory Core)', sb.sectionA, '#2dd4bf'], ['Section B (Structured Long Answers)', sb.sectionB, '#38bdf8']].forEach(([label, stat, color]) => {
       const sCard = document.createElement('div');
       sCard.className = 'rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-2.5';
-      const hasMax = stat && Number(stat.max) > 0;
-      const sPct = hasMax ? Math.min(100, Math.max(0, Number(stat.percentage) || 0)) : 0;
+
+      const attemptedMax = stat ? Number(stat.attemptedMax ?? stat.max) : 0;
+      const isAttemptedSection = Boolean(
+        stat &&
+        (stat.attemptedCount === undefined || stat.attemptedCount > 0) &&
+        stat.percentage !== null &&
+        stat.percentage !== undefined &&
+        attemptedMax > 0
+      );
+      const sPct = isAttemptedSection ? Math.min(100, Math.max(0, Number(stat.percentage) || 0)) : 0;
 
       const topRow = document.createElement('div');
       topRow.className = 'flex items-center justify-between gap-2';
@@ -836,22 +1111,28 @@
       lbl.className = 'text-xs font-bold text-[#f4f5f4]';
       lbl.textContent = label;
       const scoreTxt = document.createElement('span');
-      scoreTxt.className = 'font-mono tabular-nums text-xs font-bold text-[#f4f5f4]';
-      scoreTxt.textContent = hasMax ? `${stat.awarded} / ${stat.max} (${sPct.toFixed(1)}%)` : 'Not in this paper';
+      scoreTxt.className = isAttemptedSection
+        ? 'font-mono tabular-nums text-xs font-bold text-[#f4f5f4]'
+        : 'font-mono text-xs font-semibold text-[#6d7572]';
+      scoreTxt.textContent = isAttemptedSection
+        ? `${stat.awarded} / ${attemptedMax} Attempted (${sPct.toFixed(1)}%)`
+        : 'Not Attempted';
       topRow.appendChild(lbl);
       topRow.appendChild(scoreTxt);
 
       const track = document.createElement('div');
-      track.className = 'h-2 rounded-full bg-white/10 overflow-hidden';
+      track.className = 'h-2 rounded-full bg-white/[0.07] overflow-hidden';
       const fill = document.createElement('div');
       fill.className = 'h-full rounded-full transition-all';
-      fill.style.width = `${sPct}%`;
-      fill.style.backgroundColor = color;
+      fill.style.width = isAttemptedSection ? `${sPct}%` : '0%';
+      fill.style.backgroundColor = isAttemptedSection ? color : 'transparent';
       track.appendChild(fill);
 
       const note = document.createElement('p');
       note.className = 'text-[11.5px] text-[#a1a7a5] leading-relaxed';
-      note.textContent = hasMax && stat.notes ? String(stat.notes) : 'No separate questions recorded in this section.';
+      note.textContent = isAttemptedSection && stat.notes
+        ? String(stat.notes)
+        : (stat && stat.notes ? String(stat.notes) : 'Not attempted on uploaded pages.');
 
       sCard.appendChild(topRow);
       sCard.appendChild(track);
@@ -942,7 +1223,7 @@
     diagGrid.appendChild(weakCard);
     mount.appendChild(diagGrid);
 
-    // 4. Question-by-Question Review with Filter Chips
+    // 4. Question-by-Question Review with Mutually Exclusive Filter Chips (A + B + C + D === N)
     const qSection = document.createElement('div');
     qSection.className = 'space-y-3.5 pt-2';
 
@@ -956,12 +1237,25 @@
     filterWrap.className = 'flex flex-wrap items-center gap-1.5';
     const questions = Array.isArray(report.questions) ? report.questions : [];
 
+    const bucketCounts = { correct: 0, partial: 0, incorrect: 0, unattempted: 0 };
+    questions.forEach(q => {
+      const b = getQuestionStatusBucket(q);
+      bucketCounts[b] += 1;
+    });
+
     const filterDefs = [
       ['all', `All (${questions.length})`],
-      ['lost', `Lost Marks (${questions.filter(q => q.awardedMarks < q.maxMarks).length})`],
-      ['partial', `Partial (${questions.filter(q => q.status === 'partial').length})`],
-      ['correct', `Full Marks (${questions.filter(q => q.awardedMarks >= q.maxMarks).length})`]
+      ['correct', `Full Marks (${bucketCounts.correct})`],
+      ['partial', `Partial (${bucketCounts.partial})`],
+      ['incorrect', `Incorrect (${bucketCounts.incorrect})`]
     ];
+    if (bucketCounts.unattempted > 0) {
+      filterDefs.push(['unattempted', `Unattempted (${bucketCounts.unattempted})`]);
+    }
+
+    if (!filterDefs.some(([key]) => key === activeQuestionFilter)) {
+      activeQuestionFilter = 'all';
+    }
 
     const qListEl = document.createElement('div');
     qListEl.className = 'space-y-2.5';
@@ -985,10 +1279,8 @@
 
       qListEl.replaceChildren();
       const filtered = questions.filter(q => {
-        if (activeQuestionFilter === 'lost') return q.awardedMarks < q.maxMarks;
-        if (activeQuestionFilter === 'partial') return q.status === 'partial';
-        if (activeQuestionFilter === 'correct') return q.awardedMarks >= q.maxMarks;
-        return true;
+        if (activeQuestionFilter === 'all') return true;
+        return getQuestionStatusBucket(q) === activeQuestionFilter;
       });
 
       if (filtered.length === 0) {
@@ -1000,8 +1292,11 @@
       }
 
       filtered.forEach(q => {
-        const full = q.awardedMarks >= q.maxMarks;
-        const zero = q.awardedMarks <= 0;
+        const bucket = getQuestionStatusBucket(q);
+        const full = bucket === 'correct';
+        const unattempted = bucket === 'unattempted';
+        const zero = bucket === 'incorrect';
+
         const card = document.createElement('div');
         card.className = 'rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-2.5';
 
@@ -1022,7 +1317,7 @@
         leftInfo.appendChild(qNum);
         leftInfo.appendChild(chTag);
 
-        if (!full && q.mistakeType && q.mistakeType !== 'none') {
+        if (!full && !unattempted && q.mistakeType && q.mistakeType !== 'none') {
           const mTag = document.createElement('span');
           mTag.className = 'px-2 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-[10.5px] font-semibold text-amber-200';
           mTag.textContent = MISTAKE_LABELS[q.mistakeType] || q.mistakeType;
@@ -1030,12 +1325,19 @@
         }
 
         const scoreBadge = document.createElement('span');
-        scoreBadge.className = full
-          ? 'px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 font-mono tabular-nums text-xs font-bold text-emerald-300'
-          : (zero
-              ? 'px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/35 font-mono tabular-nums text-xs font-bold text-rose-300'
-              : 'px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 font-mono tabular-nums text-xs font-bold text-amber-200');
-        scoreBadge.textContent = `${q.awardedMarks} / ${q.maxMarks}`;
+        if (unattempted) {
+          scoreBadge.className = 'px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/12 font-mono tabular-nums text-xs font-semibold text-[#a1a7a5]';
+          scoreBadge.textContent = `Not Attempted (0 / ${q.maxMarks})`;
+        } else if (full) {
+          scoreBadge.className = 'px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 font-mono tabular-nums text-xs font-bold text-emerald-300';
+          scoreBadge.textContent = `${q.awardedMarks} / ${q.maxMarks}`;
+        } else if (zero) {
+          scoreBadge.className = 'px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/35 font-mono tabular-nums text-xs font-bold text-rose-300';
+          scoreBadge.textContent = `${q.awardedMarks} / ${q.maxMarks}`;
+        } else {
+          scoreBadge.className = 'px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 font-mono tabular-nums text-xs font-bold text-amber-200';
+          scoreBadge.textContent = `${q.awardedMarks} / ${q.maxMarks}`;
+        }
 
         headRow.appendChild(leftInfo);
         headRow.appendChild(scoreBadge);
@@ -1046,28 +1348,34 @@
         fb.textContent = String(q.feedback || '');
         card.appendChild(fb);
 
+        const studentWrote = q.studentAnswerTranscription || q.studentAnswerSummary || '';
+        const verifiedAns = q.verifiedCorrectAnswer || q.modelAnswerSnippet || '';
+        const showKeywords =
+          !isOneMarkMcqQuestion(q) &&
+          Array.isArray(q.missingKeywords) &&
+          q.missingKeywords.length > 0;
+
         const detailsToggle = document.createElement('button');
         detailsToggle.type = 'button';
         detailsToggle.className = 'text-[11px] font-semibold text-[#2dd4bf] hover:underline';
-        detailsToggle.textContent = full ? 'Show written summary & model point' : 'Show written summary, missing keywords & model answer';
 
         const detailsBox = document.createElement('div');
         detailsBox.className = 'hidden pt-2 border-t border-white/10 space-y-2 text-xs';
 
-        if (q.studentAnswerSummary) {
+        if (studentWrote) {
           const wrote = document.createElement('div');
           const wLbl = document.createElement('span');
           wLbl.className = 'font-semibold text-[#a1a7a5]';
           wLbl.textContent = 'What you wrote: ';
           const wVal = document.createElement('span');
           wVal.className = 'text-[#d5dad8]';
-          wVal.textContent = String(q.studentAnswerSummary);
+          wVal.textContent = String(studentWrote);
           wrote.appendChild(wLbl);
           wrote.appendChild(wVal);
           detailsBox.appendChild(wrote);
         }
 
-        if (Array.isArray(q.missingKeywords) && q.missingKeywords.length > 0) {
+        if (showKeywords) {
           const kwRow = document.createElement('div');
           kwRow.className = 'flex flex-wrap items-center gap-1.5';
           const kwLbl = document.createElement('span');
@@ -1083,27 +1391,27 @@
           detailsBox.appendChild(kwRow);
         }
 
-        if (q.modelAnswerSnippet) {
+        if (verifiedAns) {
           const modRow = document.createElement('div');
           modRow.className = 'rounded-xl bg-[#14b8a6]/[0.08] border border-[#14b8a6]/25 p-2.5';
           const mLbl = document.createElement('span');
           mLbl.className = 'font-semibold text-[#2dd4bf]';
-          mLbl.textContent = 'CISCE Model Point: ';
+          mLbl.textContent = 'Verified CISCE answer: ';
           const mVal = document.createElement('span');
           mVal.className = 'text-[#e6eeeb]';
-          mVal.textContent = String(q.modelAnswerSnippet);
+          mVal.textContent = String(verifiedAns);
           modRow.appendChild(mLbl);
           modRow.appendChild(mVal);
           detailsBox.appendChild(modRow);
         }
 
-        let expanded = !full;
+        let expanded = !full && !unattempted;
         detailsBox.classList.toggle('hidden', !expanded);
-        detailsToggle.textContent = expanded ? 'Hide details' : 'Show details & model point';
+        detailsToggle.textContent = expanded ? 'Hide details' : 'Show transcription & verified CISCE answer';
         detailsToggle.addEventListener('click', () => {
           expanded = !expanded;
           detailsBox.classList.toggle('hidden', !expanded);
-          detailsToggle.textContent = expanded ? 'Hide details' : 'Show details & model point';
+          detailsToggle.textContent = expanded ? 'Hide details' : 'Show transcription & verified CISCE answer';
         });
 
         card.appendChild(detailsToggle);
@@ -1121,7 +1429,8 @@
   }
 
   /**
-   * Builds a lightweight responsive inline SVG chart plotting Overall %, Section A %, and Section B % across tests.
+   * Builds a lightweight responsive inline SVG chart plotting Overall %, Section A %, and Section B %.
+   * Null-safe: breaks <polyline> segments cleanly whenever sectionAPct or sectionBPct is null (NEVER plots null as 0%).
    */
   function buildSectionTrendSvg(trendSeries) {
     const W = 640;
@@ -1173,39 +1482,52 @@
     ];
 
     seriesDefs.forEach(sDef => {
-      const pts = [];
+      const contiguousSegments = [];
+      let currentSegment = [];
+      const validDots = [];
+
       trendSeries.forEach((pt, idx) => {
         const val = pt[sDef.key];
-        if (typeof val === 'number' && Number.isFinite(val)) {
-          pts.push({ x: xAt(idx), y: yAt(val), val, title: pt.paperTitle, idx });
+        if (val !== null && val !== undefined && typeof val === 'number' && Number.isFinite(val)) {
+          const pointObj = { x: xAt(idx), y: yAt(val), val, title: pt.paperTitle, idx };
+          currentSegment.push(pointObj);
+          validDots.push(pointObj);
+        } else if (currentSegment.length > 0) {
+          contiguousSegments.push(currentSegment);
+          currentSegment = [];
         }
       });
 
-      if (pts.length >= 2) {
+      if (currentSegment.length > 0) {
+        contiguousSegments.push(currentSegment);
+      }
+
+      contiguousSegments.forEach(seg => {
+        if (seg.length < 2) return;
         const poly = document.createElementNS(SVG_NS, 'polyline');
         poly.setAttribute('fill', 'none');
         poly.setAttribute('stroke', sDef.color);
         poly.setAttribute('stroke-width', sDef.width);
         if (sDef.dash) poly.setAttribute('stroke-dasharray', sDef.dash);
-        poly.setAttribute('points', pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+        poly.setAttribute('points', seg.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
         svg.appendChild(poly);
-      }
+      });
 
-      pts.forEach(p => {
+      validDots.forEach(p => {
         const dot = document.createElementNS(SVG_NS, 'circle');
         dot.setAttribute('cx', p.x.toFixed(1));
         dot.setAttribute('cy', p.y.toFixed(1));
         dot.setAttribute('r', sDef.key === 'overallPct' ? '4' : '3');
         dot.setAttribute('fill', sDef.color);
         const tip = document.createElementNS(SVG_NS, 'title');
-        tip.textContent = `Test ${p.idx + 1} (${p.title}) — ${sDef.label}: ${p.val}%`;
+        tip.textContent = `Test ${p.idx + 1} (${p.title}) \u2014 ${sDef.label}: ${p.val}%`;
         dot.appendChild(tip);
         svg.appendChild(dot);
       });
     });
 
     // X-axis test labels
-    trendSeries.forEach((pt, idx) => {
+    trendSeries.forEach((_pt, idx) => {
       if (n > 10 && idx % 2 !== 0 && idx !== n - 1) return;
       const t = document.createElementNS(SVG_NS, 'text');
       t.setAttribute('x', xAt(idx).toFixed(1));
@@ -1219,6 +1541,13 @@
     });
 
     return svg;
+  }
+
+  function scrollReportCardIntoView() {
+    const target = document.getElementById('evalReportCard') || document.getElementById('evalReportSection');
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 
   function renderAnalyticsDashboard() {
@@ -1309,6 +1638,14 @@
       legendRow.appendChild(legend);
       chartCard.appendChild(legendRow);
       chartCard.appendChild(buildSectionTrendSvg(analyticsData.sectionTrend));
+
+      if (analyticsData.sectionTrend.length === 1) {
+        const singleNote = document.createElement('div');
+        singleNote.className = 'text-[11px] font-mono text-[#a1a7a5] text-center pt-0.5';
+        singleNote.textContent = 'Check 1 more test to see your improvement trend line';
+        chartCard.appendChild(singleNote);
+      }
+
       mount.appendChild(chartCard);
     }
 
@@ -1401,7 +1738,7 @@
     bottomGrid.appendChild(recWeakCard);
     mount.appendChild(bottomGrid);
 
-    // 4. Evaluated Tests History List (Re-open or Delete)
+    // 4. Evaluated Tests History List (Clickable Cards + Partial Badge + Delete with stopPropagation)
     const histSection = document.createElement('div');
     histSection.className = 'space-y-2.5 pt-2';
     const histTitle = document.createElement('div');
@@ -1413,31 +1750,49 @@
     histGrid.className = 'grid grid-cols-1 md:grid-cols-2 gap-2.5';
 
     evaluationsList.forEach(ev => {
+      const isPartial = Boolean(ev.isPartialScript || (ev.evaluation && ev.evaluation.isPartialScript));
+      const paperTotal = Number(ev.paperMaxMarks || (ev.evaluation && ev.evaluation.paperMaxMarks) || ev.maxMarks);
+
       const row = document.createElement('div');
-      row.className = 'rounded-xl bg-white/[0.03] border border-white/10 p-3 flex items-center justify-between gap-3';
+      row.className = 'rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 hover:border-white/20 p-3 flex items-center justify-between gap-3 cursor-pointer transition';
+
+      const openReport = () => {
+        if (!ev.evaluation) return;
+        activeQuestionFilter = 'all';
+        renderEvaluationReport(ev.evaluation, 'saved');
+        scrollReportCardIntoView();
+      };
+      row.addEventListener('click', openReport);
 
       const openBtn = document.createElement('button');
       openBtn.type = 'button';
-      openBtn.className = 'text-left flex-1 min-w-0 space-y-0.5';
+      openBtn.className = 'text-left flex-1 min-w-0 space-y-1';
 
-      const tLine = document.createElement('div');
+      const titleWrap = document.createElement('div');
+      titleWrap.className = 'flex items-center gap-1.5 min-w-0';
+
+      const tLine = document.createElement('span');
       tLine.className = 'text-xs font-bold text-[#f4f5f4] truncate';
       tLine.textContent = ev.paperTitle;
+      titleWrap.appendChild(tLine);
+
+      if (isPartial) {
+        const pBadge = document.createElement('span');
+        pBadge.className = 'px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 font-mono text-[9.5px] font-bold text-amber-200 shrink-0';
+        pBadge.textContent = 'Partial';
+        titleWrap.appendChild(pBadge);
+      }
 
       const subLine = document.createElement('div');
       subLine.className = 'text-[11px] font-mono tabular-nums text-[#a1a7a5]';
       const shortDate = ev.createdAt ? new Date(ev.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
-      subLine.textContent = `${ev.subject} \u00B7 ${ev.awardedMarks}/${ev.maxMarks} (${ev.percentage}%) ${shortDate ? `\u00B7 ${shortDate}` : ''}`;
+      const scorePart = isPartial && paperTotal > ev.maxMarks
+        ? `${ev.awardedMarks}/${ev.maxMarks} (${ev.percentage}%) \u00B7 Partial of ${paperTotal}m`
+        : `${ev.awardedMarks}/${ev.maxMarks} (${ev.percentage}%)`;
+      subLine.textContent = `${ev.subject} \u00B7 ${scorePart}${shortDate ? ` \u00B7 ${shortDate}` : ''}`;
 
-      openBtn.appendChild(tLine);
+      openBtn.appendChild(titleWrap);
       openBtn.appendChild(subLine);
-      openBtn.addEventListener('click', () => {
-        if (!ev.evaluation) return;
-        activeQuestionFilter = 'all';
-        renderEvaluationReport(ev.evaluation, 'saved');
-        const repSec = document.getElementById('evalReportSection');
-        if (repSec) repSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -1446,7 +1801,8 @@
         ? 'px-2.5 h-7 rounded-lg bg-rose-600 text-white text-[10.5px] font-bold shrink-0'
         : 'px-2.5 h-7 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 text-[#a1a7a5] hover:text-rose-300 text-[10.5px] font-semibold shrink-0';
       delBtn.textContent = isConfirming ? 'Confirm?' : 'Delete';
-      delBtn.addEventListener('click', async () => {
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
         if (pendingDeleteEvalId !== ev.id) {
           pendingDeleteEvalId = ev.id;
           renderAnalyticsDashboard();
@@ -1566,7 +1922,7 @@
       showEvalError('Select a PoDha paper or switch Step 1 to "Upload PDF / Photos".');
       return;
     }
-    if (qpMode === 'upload' && !uploadedQpText && uploadedQpImages.length === 0) {
+    if (qpMode === 'upload' && !uploadedQpText && uploadedQpPages.length === 0) {
       showEvalError('Please upload the Question Paper PDF or photos in Step 1.');
       return;
     }
@@ -1589,11 +1945,16 @@
       const payload = {
         subject: getSubjectDisplayName(subj),
         paperTitle: customTitle || undefined,
+        questionPaperFileName: qpMode === 'upload' && uploadedQpFileName ? uploadedQpFileName : undefined,
         sourcePaperId: qpMode === 'podha' ? selectedPodhaPaperId : undefined,
         questionPaperText: qpMode === 'upload' && uploadedQpText ? uploadedQpText : undefined,
-        questionPaperImages: qpMode === 'upload' && uploadedQpImages.length > 0 ? uploadedQpImages : undefined,
+        questionPaperImages: qpMode === 'upload' && uploadedQpPages.length > 0
+          ? uploadedQpPages.map(pg => ({ mimeType: pg.mimeType, data: pg.data }))
+          : undefined,
         answerKeyText: qpMode === 'upload' && uploadedKeyText ? uploadedKeyText : undefined,
-        answerKeyImages: qpMode === 'upload' && uploadedKeyImages.length > 0 ? uploadedKeyImages : undefined,
+        answerKeyImages: qpMode === 'upload' && uploadedKeyPages.length > 0
+          ? uploadedKeyPages.map(pg => ({ mimeType: pg.mimeType, data: pg.data }))
+          : undefined,
         answerScriptImages: scriptPages.map(pg => ({
           mimeType: pg.mimeType,
           data: pg.data
@@ -1619,7 +1980,8 @@
         if (res.status === 429 && data && data.retryAfterSeconds) {
           startCooldownTicker(data.retryAfterSeconds);
         }
-        const refundNote = data && data.creditRefunded ? ' (Your Starter Pack credit was automatically refunded.)' : '';
+        const wasRefunded = Boolean(data && (data.creditRefunded || data.refunded));
+        const refundNote = wasRefunded ? ' (Your Starter Pack credit was automatically refunded.)' : '';
         showEvalError(((data && data.error) || 'Could not evaluate answer script right now.') + refundNote);
         return;
       }
@@ -1632,11 +1994,15 @@
       startCooldownTicker(30);
       activeQuestionFilter = 'all';
       renderEvaluationReport(data.evaluation, data.billingSource || 'free');
-      c.showToast(`Script evaluated: ${data.evaluation.awardedMarks}/${data.evaluation.maxMarks} (${data.evaluation.percentage}%)`, 'emerald');
 
-      const repSec = document.getElementById('evalReportSection');
-      if (repSec) repSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const ev = data.evaluation;
+      const toastMax = ev.isPartialScript ? (ev.attemptedMaxMarks || ev.maxMarks) : ev.maxMarks;
+      c.showToast(
+        `Script evaluated: ${ev.awardedMarks}/${toastMax} (${ev.percentage}%)${ev.isPartialScript ? ' \u00B7 Partial' : ''}`,
+        'emerald'
+      );
 
+      scrollReportCardIntoView();
       await hydrateEvaluatorWorkspace(true);
     } catch (_) {
       showEvalError('Network error while uploading answer script. Please check your connection and try again.');
@@ -1689,7 +2055,7 @@
           'Content-Type': 'application/json',
           Accept: 'application/json'
         },
-        body: JSON.stringify({ packId: 'starter_47' })
+        body: JSON.stringify({ packId: 'starter_47', returnPath: '/evaluate' })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.checkoutUrl) {
@@ -1761,31 +2127,35 @@
         if (qpStatus) qpStatus.textContent = 'Processing question paper on device...';
         try {
           const res = await processReferenceFiles(qpInput.files, MAX_REF_PAGES);
+          uploadedQpFileName = res.fileName || '';
           uploadedQpText = res.text || '';
-          uploadedQpImages = res.images || [];
+          uploadedQpPages = res.pages || [];
           applyAdaptiveRecompressionIfNeeded();
-          if (qpStatus) {
-            qpStatus.textContent = res.mode === 'text'
-              ? `Extracted digital text from ${res.pageCount} PDF page(s).`
-              : `Prepared ${uploadedQpImages.length} compressed page image(s).`;
+          if (res.mode === 'text' && qpStatus) {
+            qpStatus.textContent = `Extracted digital text from ${res.pageCount} PDF page(s).`;
           }
-          if (clearQpBtn) clearQpBtn.classList.remove('hidden');
+          renderReferenceThumbnails('qp');
+          renderScriptThumbnails();
         } catch (err) {
+          uploadedQpFileName = '';
           uploadedQpText = '';
-          uploadedQpImages = [];
+          uploadedQpPages = [];
+          renderReferenceThumbnails('qp');
           if (qpStatus) qpStatus.textContent = 'Upload failed.';
           showEvalError((err && err.message) || 'Failed to read question paper file.');
+        } finally {
+          qpInput.value = '';
         }
         renderQuotaAndStarterPack();
       });
     }
     if (clearQpBtn) {
       clearQpBtn.addEventListener('click', () => {
+        uploadedQpFileName = '';
         uploadedQpText = '';
-        uploadedQpImages = [];
+        uploadedQpPages = [];
         if (qpInput) qpInput.value = '';
-        if (qpStatus) qpStatus.textContent = 'No question paper uploaded yet.';
-        clearQpBtn.classList.add('hidden');
+        renderReferenceThumbnails('qp');
         renderQuotaAndStarterPack();
       });
     }
@@ -1801,28 +2171,29 @@
         try {
           const res = await processReferenceFiles(keyInput.files, MAX_REF_PAGES);
           uploadedKeyText = res.text || '';
-          uploadedKeyImages = res.images || [];
+          uploadedKeyPages = res.pages || [];
           applyAdaptiveRecompressionIfNeeded();
-          if (keyStatus) {
-            keyStatus.textContent = res.mode === 'text'
-              ? `Extracted marking scheme text (${res.pageCount} page(s)).`
-              : `Prepared ${uploadedKeyImages.length} compressed answer-key page(s).`;
+          if (res.mode === 'text' && keyStatus) {
+            keyStatus.textContent = `Extracted marking scheme text (${res.pageCount} page(s)).`;
           }
-          if (clearKeyBtn) clearKeyBtn.classList.remove('hidden');
+          renderReferenceThumbnails('key');
+          renderScriptThumbnails();
         } catch (err) {
           uploadedKeyText = '';
-          uploadedKeyImages = [];
+          uploadedKeyPages = [];
+          renderReferenceThumbnails('key');
           showEvalError((err && err.message) || 'Failed to read answer key file.');
+        } finally {
+          keyInput.value = '';
         }
       });
     }
     if (clearKeyBtn) {
       clearKeyBtn.addEventListener('click', () => {
         uploadedKeyText = '';
-        uploadedKeyImages = [];
+        uploadedKeyPages = [];
         if (keyInput) keyInput.value = '';
-        if (keyStatus) keyStatus.textContent = 'Optional \u2014 CISCE rubric used if omitted.';
-        clearKeyBtn.classList.add('hidden');
+        renderReferenceThumbnails('key');
       });
     }
 
@@ -1901,6 +2272,8 @@
     await c.loadSyllabus();
     renderSubjectSelects();
     renderQpModeTabs();
+    renderReferenceThumbnails('qp');
+    renderReferenceThumbnails('key');
     renderScriptThumbnails();
     renderQuotaAndStarterPack();
 

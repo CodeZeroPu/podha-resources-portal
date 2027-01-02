@@ -206,9 +206,18 @@ button.lg-surface-card:hover,
 }
 
 .lg-pill-active:hover,
-.btn-ink-primary:hover {
+.btn-ink-primary:hover:not(:disabled) {
   background: #e9eceb !important;
   border-color: #e9eceb !important;
+}
+
+.btn-ink-primary:disabled {
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #94a3b8 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: none !important;
+  cursor: not-allowed !important;
+  transform: none !important;
 }
 
 /* Dark Hairline Secondary Button */
@@ -2004,6 +2013,27 @@ html.reduce-glass .obs-fresh-toggle {
   box-shadow:
     0 0 0 1px rgba(20, 184, 166, 0.20),
     0 18px 40px -16px rgba(0, 0, 0, 0.85) !important;
+}
+
+.starter-pack-card button {
+  padding: 0.65rem 1.15rem;
+  line-height: 1.35;
+  max-width: 100%;
+  text-align: center;
+}
+
+.starter-pack-card button:disabled {
+  background: rgba(16, 19, 20, 0.92) !important;
+  color: #a1a7a5 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: none !important;
+  cursor: not-allowed !important;
+}
+
+@media (max-width: 420px) {
+  .starter-pack-card button {
+    white-space: normal !important;
+  }
 }
 
 /* ==========================================================================

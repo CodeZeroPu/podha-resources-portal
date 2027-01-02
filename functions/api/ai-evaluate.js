@@ -2,18 +2,19 @@
  * Cloudflare Pages Function: GET, POST & DELETE /api/ai-evaluate
  * Signed-in-exclusive CISCE Class X Handwritten Answer Script Evaluator & Test Analytics
  *
- * Security, Privacy & Quota Invariants:
+ * Security, Accuracy, Privacy & Quota Invariants:
  *  1. Strict Auth Gate: Requires server-verified Supabase Bearer JWT (/auth/v1/user).
  *  2. Zero Raw Image Storage: Handwritten images are evaluated in memory and NEVER persisted
  *     to Supabase or logged; only the compact structured JSON evaluation report is saved.
  *  3. Validate BEFORE Quota Consumption: MIME types, image counts (1..12 script pages, 0..4 ref pages),
  *     question-paper presence, and 5.5 MB combined base64 limit are checked BEFORE consume_ai_eval_quota.
- *  4. Quota + Starter Pack Routing:
- *     - Free daily pool: 2 checks / user / day (midnight IST), 150 / day global free pool, 30s cooldown.
- *     - Paid credit fallback: decrements user_ai_credits.eval_credits, routes to GEMINI_PAID_API_KEY
- *       (falling back to GEMINI_API_KEY), and auto-refunds via refund_ai_credit if Gemini fails.
- *  5. Gemini Multimodal Config: generationConfig sends ONLY { responseMimeType: 'application/json', maxOutputTokens: 5120 }
- *     (zero temperature, topP, topK, or candidateCount) across ordered model fallbacks on 404/503.
+ *  4. Deterministic Server-Side Reconciliation: Top-level scores, partial-script detection, Section A/B
+ *     totals, mistake tallies, weak chapters, contradiction fixes, MCQ keyword guards, and zero-attempt
+ *     rejection (422 + auto-refund) are computed 100% deterministically in JavaScript from questions[].
+ *  5. Gemini Vision Model Priority & Config:
+ *     - Ordered fallback chain: [env.GEMINI_EVAL_MODEL, env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']
+ *     - generationConfig sends ONLY { responseMimeType: 'application/json', maxOutputTokens: 6144 }
+ *       (zero temperature, topP, topK, or candidateCount).
  */
 
 import {
@@ -26,7 +27,6 @@ import {
   fetchUserAiWallet,
   finalizePaidAiCredit,
   refundPaidAiCredit,
-  resolveGeminiModelChain,
   resolveSupabaseBackendConfig,
   verifySupabaseUser
 } from './ai-paper.js';
@@ -34,7 +34,13 @@ import {
 export const DAILY_EVAL_LIMIT = 2;
 export const GLOBAL_EVAL_LIMIT = 150;
 export const EVAL_COOLDOWN_SECONDS = 30;
-export const EVAL_MAX_OUTPUT_TOKENS = 5120;
+export const EVAL_MAX_OUTPUT_TOKENS = 6144;
+
+export const DEFAULT_EVAL_MODELS = Object.freeze([
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite'
+]);
 
 export const MAX_SCRIPT_IMAGES = 12;
 export const MAX_REF_IMAGES = 4;
@@ -67,6 +73,9 @@ export const MISTAKE_TYPE_LABELS = Object.freeze({
 });
 
 const SIGN_IN_REQUIRED_EVAL_ERROR = 'Sign in required to use the CISCE Script Evaluator.';
+const ZERO_ATTEMPTED_ERROR_MESSAGE =
+  'No readable handwritten answers matching this question paper were detected on the uploaded pages. Please rotate sideways photos upright (\u21BB), improve lighting, and try again.';
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BASE64_CLEAN_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
@@ -81,16 +90,105 @@ function cleanSingleLine(value, maxLen = 200) {
   return cleanText(value, maxLen).replace(/\s+/g, ' ');
 }
 
+function roundHalf(num) {
+  const n = Number(num);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 2) / 2;
+}
+
 function roundTo1(num) {
   const n = Number(num);
   if (!Number.isFinite(n)) return 0;
   return Math.round(n * 10) / 10;
 }
 
-function roundTo2(num) {
-  const n = Number(num);
-  if (!Number.isFinite(n)) return 0;
-  return Math.round(n * 100) / 100;
+/**
+ * Resolves the ordered, deduplicated Gemini Vision model chain for script evaluation:
+ * [env.GEMINI_EVAL_MODEL, env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']
+ */
+export function resolveEvaluatorModelChain(env = {}) {
+  const candidates = [
+    env && typeof env.GEMINI_EVAL_MODEL === 'string' ? env.GEMINI_EVAL_MODEL.trim() : '',
+    env && typeof env.GEMINI_MODEL === 'string' ? env.GEMINI_MODEL.trim() : '',
+    ...DEFAULT_EVAL_MODELS
+  ];
+  const seen = new Set();
+  const ordered = [];
+  for (const model of candidates) {
+    if (!model || seen.has(model)) continue;
+    seen.add(model);
+    ordered.push(model);
+  }
+  return ordered;
+}
+
+/**
+ * Strips leaked LLM chain-of-thought self-correction phrases and raw ASCII underscore subscripts.
+ */
+export function cleanChainOfThoughtAndNotation(rawStr, maxLen = 900) {
+  let text = cleanText(rawStr, maxLen * 2);
+  if (!text) return '';
+
+  text = text
+    .replace(/\bWait[!?,.:]*\s*/gi, '')
+    .replace(/\bLet'?s\s+re-?verify:?[,\s]*/gi, '')
+    .replace(/\bOn\s+second\s+thought,?\s*/gi, '')
+    .replace(/\bHold\s+on[!?,.:]*\s*/gi, '')
+    .replace(/\bHmm[!?,.:]*\s*/gi, '')
+    .replace(/\bActually,\s*let'?s\s+(?:check|verify|recalculate)[^.?!]*[.?!]\s*/gi, '')
+    // Convert raw ASCII underscore subscripts on physical variables (e.g. n_water -> n(water), v_max -> v(max))
+    .replace(/\b([n\u03BCvfrRcCmMTPV])_([A-Za-z0-9]{2,14})\b/g, '$1($2)')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  if (/^[a-z]/.test(text)) {
+    text = text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  return text.slice(0, maxLen);
+}
+
+function cleanFilenameToTitle(rawFilename) {
+  const base = cleanSingleLine(rawFilename || '', 180)
+    .replace(/\.(?:pdf|jpe?g|png|webp)$/i, '')
+    .replace(/[_\-]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (base.length < 3) return '';
+  if (/^(?:img|dsc|pxl|pic|photo|image|scan|screenshot|whatsapp\s+image|document)\b[\s0-9().,:-]*$/i.test(base)) {
+    return '';
+  }
+  return base.slice(0, 160);
+}
+
+export function deriveEvaluationPaperTitle({
+  customTitle = '',
+  sourcePaper = null,
+  aiPaperTitle = '',
+  questionPaperFileName = '',
+  subject = 'ICSE Subject'
+} = {}) {
+  const cleanCustom = cleanSingleLine(customTitle, 220);
+  if (cleanCustom.length >= 2) return cleanCustom;
+
+  const sourceTitle = sourcePaper && typeof sourcePaper.title === 'string'
+    ? cleanSingleLine(sourcePaper.title, 220)
+    : '';
+  if (sourceTitle.length >= 2) return sourceTitle;
+
+  const fileDerived = cleanFilenameToTitle(questionPaperFileName);
+  if (fileDerived.length >= 3) return fileDerived;
+
+  const cleanAi = cleanSingleLine(aiPaperTitle, 220);
+  const isPlaceholderAi =
+    !cleanAi ||
+    cleanAi.length < 3 ||
+    /^<string/i.test(cleanAi) ||
+    /checked\s+script$/i.test(cleanAi) ||
+    /^actual\s+exam\s+title/i.test(cleanAi);
+  if (!isPlaceholderAi) return cleanAi;
+
+  return `ICSE Class X ${cleanSingleLine(subject, 80) || 'Subject'} Script Check`;
 }
 
 function parseAndValidateImageArray(rawArr, label, minCount, maxCount) {
@@ -157,6 +255,7 @@ export function validateAiEvaluateRequest(body) {
   }
 
   const paperTitle = cleanSingleLine(body.paperTitle || '', 220);
+  const questionPaperFileName = cleanSingleLine(body.questionPaperFileName || '', 180);
 
   let sourcePaperId = null;
   if (body.sourcePaperId !== undefined && body.sourcePaperId !== null && String(body.sourcePaperId).trim() !== '') {
@@ -213,6 +312,7 @@ export function validateAiEvaluateRequest(body) {
     value: {
       subject,
       paperTitle,
+      questionPaperFileName,
       sourcePaperId,
       questionPaperText,
       questionPaperImages: qpImgs.images,
@@ -295,9 +395,9 @@ export function buildEvalQuotaExceededMessage(quota) {
     return `Please wait ${secs}s before submitting another answer script (30-second cooldown).`;
   }
   if (quota.reason === 'global_cap' || quota.globalExhausted) {
-    return "Today's free site-wide script-checking pool (150/day) is full — resets at midnight IST. Unlock the ₹47 Board Starter Pack for 10 instant checks!";
+    return "Today's free site-wide script-checking pool (150/day) is full \u2014 resets at midnight IST. Unlock the \u20B947 Board Starter Pack for 10 instant checks!";
   }
-  return `Daily limit of ${quota.limit} free script checks reached — resets at midnight IST. Unlock the ₹47 Board Starter Pack for 10 extra checks with no expiry!`;
+  return `Daily limit of ${quota.limit} free script checks reached \u2014 resets at midnight IST. Unlock the \u20B947 Board Starter Pack for 10 extra checks with no expiry!`;
 }
 
 function serializeSourcePaperForEvaluator(paperJson) {
@@ -312,11 +412,11 @@ function serializeSourcePaperForEvaluator(paperJson) {
   const sections = Array.isArray(paperJson.sections) ? paperJson.sections : [];
   for (const sec of sections) {
     if (!sec) continue;
-    lines.push(`\n=== ${sec.name || 'Section'} (${sec.marks || ''} Marks) — ${sec.subtitle || ''} ===`);
+    lines.push(`\n=== ${sec.name || 'Section'} (${sec.marks || ''} Marks) \u2014 ${sec.subtitle || ''} ===`);
     const questions = Array.isArray(sec.questions) ? sec.questions : [];
     for (const q of questions) {
       if (!q) continue;
-      lines.push(`${q.number || 'Question'} [${q.marks || ''} Marks] ${q.stem ? `— ${q.stem}` : ''}`);
+      lines.push(`${q.number || 'Question'} [${q.marks || ''} Marks] ${q.stem ? `\u2014 ${q.stem}` : ''}`);
       const subparts = Array.isArray(q.subparts) ? q.subparts : [];
       for (const sp of subparts) {
         if (!sp) continue;
@@ -333,74 +433,62 @@ function serializeSourcePaperForEvaluator(paperJson) {
   return lines.join('\n').slice(0, 36000);
 }
 
+/**
+ * Builds multimodal Gemini prompt + inlineData parts.
+ * Contains ZERO hardcoded example numbers/scores/titles and enforces solve-before-score field ordering.
+ */
 export function buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePaper = null) {
-  const effectiveTitle =
-    cleanInput.paperTitle ||
-    (fetchedSourcePaper && fetchedSourcePaper.title) ||
-    `ICSE Class X ${cleanInput.subject} — Checked Script`;
+  const effectiveTitle = deriveEvaluationPaperTitle({
+    customTitle: cleanInput.paperTitle,
+    sourcePaper: fetchedSourcePaper,
+    questionPaperFileName: cleanInput.questionPaperFileName,
+    subject: cleanInput.subject
+  });
 
   const promptLines = [
-    'You are a Senior CISCE (ICSE Class X) Chief Examiner evaluating a student\'s handwritten answer script.',
+    "You are a Senior CISCE (ICSE Class X) Chief Examiner evaluating a student's handwritten answer script.",
     '',
     `SUBJECT: ${cleanInput.subject}`,
-    `PAPER TITLE: ${effectiveTitle}`,
-    `STUDENT SCRIPT PAGES ATTACHED: ${cleanInput.answerScriptImages.length}`,
+    `REQUESTED PAPER LABEL: ${effectiveTitle}`,
+    `UPLOADED HANDWRITTEN SCRIPT PAGES: ${cleanInput.answerScriptImages.length}`,
     '',
-    'STRICT CISCE EXAMINER MARKING RUBRIC:',
-    '1. Grade EVERY attempted and unattempted required question strictly according to CISCE Class X step-marking conventions:',
-    '   - Award partial step marks for correct formula, substitution, intermediate steps, ray/circuit labels, or Java logic even if final arithmetic slips.',
-    '   - Deduct marks explicitly where mandatory CISCE keywords, SI units, chemical equation balancing/conditions, or diagram arrows are missing.',
-    '   - Respect CISCE Section B choice rules (e.g., if the paper asks to attempt any 4 of 6 structured questions in Section B, count the best 4 attempted questions toward maxMarks).',
-    '2. HONEST HANDWRITING READABILITY:',
-    '   - Set "readabilityConfidence" to "high", "medium", or "low".',
-    '   - If a specific word or line is genuinely illegible or cut off, state that honestly in "feedback" rather than hallucinating text.',
-    '3. CRISP UNICODE NOTATION:',
-    '   - Always use proper Unicode subscripts, superscripts, ions, and symbols (H₂O, H₂SO₄, NH₄⁺, Cu²⁺, SO₄²⁻, x², 10⁻³, °C, Ω, ×, →, ⇌) — never raw LaTeX backslashes.',
-    '4. MISTAKE TAXONOMY (use ONLY these exact snake_case keys):',
-    '   - "none" ( ONLY when full marks awarded on that question)',
-    '   - "conceptual_gap"',
-    '   - "missing_keywords"',
-    '   - "calculation_formula"',
-    '   - "units_diagram"',
-    '   - "misread_question"',
-    '   - "incomplete_step"',
+    'STRICT INPUT SEPARATION & BOUNDARY RULES:',
+    '1. Content under QUESTION PAPER / ANSWER KEY is reference material ONLY (if a PoDha PDF contains a printed Marking Scheme, treat that printed marking scheme ONLY as the answer key, NEVER as student handwriting). Grade ONLY handwritten answers visibly present in the ANSWER SCRIPT PAGE images. NEVER invent answers for unuploaded pages or Section B if only Section A was uploaded.',
+    '2. Include in "questions" ONLY the questions/subparts visibly attempted on the uploaded handwritten answer script images (plus any individual subpart visibly left blank between attempted subparts on those same uploaded pages). Do NOT generate entries for unuploaded sections.',
+    '3. SOLVE-BEFORE-SCORE ORDERING: For every question, you MUST first transcribe the exact handwritten text into "studentAnswerTranscription", independently determine the true CISCE answer into "verifiedCorrectAnswer", and write "comparisonVerdict" BEFORE deciding "awardedMarks".',
+    '4. ANTI-MONOLOGUE RULE: NEVER output chain-of-thought or self-correction monologues inside "feedback" or "examinerSummary". FORBIDDEN phrases include "Wait", "Wait!", "Let\'s re-verify", "Actually", "On second thought", or writing "Incorrect" followed by "Awarding full mark". All verification happens in "verifiedCorrectAnswer" + "comparisonVerdict"; "feedback" must be final, authoritative, and 100% consistent with "awardedMarks".',
+    '5. MCQ GRADING RULE: For 1-mark MCQs ("isMcq": true or 1-mark objective choice), grading is strictly binary (0 or full mark, never half-marks). If the student wrote the correct option letter OR the exact correct final value/option text, award full marks. NEVER set "mistakeType" to "missing_keywords" and NEVER populate "missingKeywords" on an MCQ.',
+    '6. CISCE SCIENCE & MATHEMATICS ACCURACY REFERENCE RULES:',
+    '   - Reflection vs. refraction at normal incidence (i = 0\u00B0): plane-mirror reflection reverses the ray (\u03B4 = 180\u00B0), whereas refraction at normal incidence passes undeviated (\u03B4 = 0\u00B0).',
+    '   - Lens power: P = 1 / f(m) (+ for convex/converging, - for concave/diverging); e.g., P = +2.5 D => f = +0.4 m = +40 cm.',
+    '   - Award step marks fairly on 2-4 mark structured questions (correct formula + substitution + final answer with SI unit); check mandatory CISCE definition keywords ONLY on theory/definition questions (NOT MCQs).',
+    '   - Use clean Unicode scientific notation (H\u2082O, Cu\u00B2\u207A, SO\u2084\u00B2\u207B, x\u00B2, kg m\u00B2 s\u207B\u00B2, \u00B0C, \u03A9, \u2192, \u21CC, \u03BC / n) \u2014 never raw ASCII underscores like n_water or raw LaTeX backslashes.',
+    '7. HONEST HANDWRITING READABILITY: Set "readabilityConfidence" to "high", "medium", or "low". If a handwritten line is genuinely illegible or sideways/cut off, state that honestly rather than guessing.',
     '',
-    'OUTPUT FORMAT — Return ONLY a single valid JSON object matching this exact schema (no markdown fences):',
+    'OUTPUT CONTRACT \u2014 Return ONLY a single valid JSON object matching these exact keys and abstract types (no markdown fences, no extra top-level score totals):',
     '{',
-    `  "paperTitle": ${JSON.stringify(effectiveTitle)},`,
-    `  "subject": ${JSON.stringify(cleanInput.subject)},`,
-    '  "maxMarks": 80,',
-    '  "awardedMarks": 64.5,',
-    '  "percentage": 80.6,',
-    '  "readabilityConfidence": "high",',
-    '  "examinerSummary": "2-3 concise sentences summarizing strengths and highest-yield fixes for ICSE Boards.",',
-    '  "sectionBreakdown": {',
-    '    "sectionA": { "awarded": 34, "max": 40, "percentage": 85, "notes": "Concise Section A performance note." },',
-    '    "sectionB": { "awarded": 30.5, "max": 40, "percentage": 76.3, "notes": "Concise Section B performance note." }',
-    '  },',
-    '  "mistakeBreakdown": {',
-    '    "conceptual_gap": 2,',
-    '    "missing_keywords": 3,',
-    '    "calculation_formula": 1,',
-    '    "units_diagram": 1,',
-    '    "misread_question": 0,',
-    '    "incomplete_step": 1',
-    '  },',
-    '  "weakChapters": ["Current Electricity", "Calorimetry"],',
-    '  "repeatedPatterns": ["Omitted SI units in final numerical answers", "Missed mandatory CISCE underline keywords in definitions"],',
+    '  "paperTitle": "<string: actual exam title from QP or user input>",',
+    '  "subject": "<string>",',
+    '  "paperMaxMarks": "<number: total max marks printed on the question paper, or sum of graded questions if unknown>",',
+    '  "readabilityConfidence": "high | medium | low",',
+    '  "examinerSummary": "<string: 2-3 concise sentences referring ONLY to sections/questions actually present on the uploaded answer pages>",',
+    '  "repeatedPatterns": ["<string: 0-4 concrete patterns actually observed across wrong/partial questions>"],',
     '  "questions": [',
     '    {',
-    '      "questionNumber": "Q1 (iii)",',
-    '      "section": "Section A",',
-    '      "chapter": "Current Electricity",',
-    '      "maxMarks": 2,',
-    '      "awardedMarks": 1,',
-    '      "status": "partial",',
-    '      "mistakeType": "missing_keywords",',
-    '      "studentAnswerSummary": "Brief summary of what the student wrote on the sheet.",',
-    '      "feedback": "Specific CISCE examiner feedback explaining why marks were awarded or deducted.",',
-    '      "missingKeywords": ["ohmic conductor", "constant temperature"],',
-    '      "modelAnswerSnippet": "Crisp CISCE full-marks answer point."',
+    '      "questionNumber": "<string: e.g. Q1 (i), Q2 (a)>",',
+    '      "section": "Section A | Section B",',
+    '      "chapter": "<string: exact ICSE Class X chapter name>",',
+    '      "isMcq": "<boolean>",',
+    '      "attempted": "<boolean: true ONLY if visibly written on the uploaded answer script images>",',
+    '      "studentAnswerTranscription": "<string: exact verbatim transcription of what is handwritten on the uploaded script image, or \'Not attempted on uploaded pages\'>",',
+    '      "verifiedCorrectAnswer": "<string: solve independently using provided answer key or CISCE Class X syllabus FIRST; state exact option letter + final value/key steps>",',
+    '      "comparisonVerdict": "<string: 1 short sentence comparing studentAnswerTranscription against verifiedCorrectAnswer>",',
+    '      "maxMarks": "<number>",',
+    '      "awardedMarks": "<number: strictly consistent with comparisonVerdict; 0 if attempted=false; full maxMarks if studentAnswerTranscription matches verifiedCorrectAnswer>",',
+    '      "status": "correct | partial | incorrect | unattempted",',
+    '      "mistakeType": "null | conceptual_gap | missing_keywords | calculation_formula | units_diagram | misread_question | incomplete_step",',
+    '      "missingKeywords": ["<string: empty [] for correct, unattempted, or 1-mark MCQs>"],',
+    '      "feedback": "<string: final authoritative 1-2 sentence CISCE examiner comment>"',
     '    }',
     '  ]',
     '}'
@@ -409,7 +497,7 @@ export function buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePape
   if (fetchedSourcePaper) {
     promptLines.push(
       '',
-      '=== OFFICIAL QUESTION PAPER & CISCE MARKING SCHEME (FROM PODHA PAPER STUDIO) ===',
+      '=== QUESTION PAPER & ANSWER KEY REFERENCE (FROM PODHA PAPER STUDIO \u2014 NOT STUDENT HANDWRITING) ===',
       serializeSourcePaperForEvaluator(fetchedSourcePaper)
     );
   }
@@ -417,7 +505,7 @@ export function buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePape
   if (cleanInput.questionPaperText) {
     promptLines.push(
       '',
-      '=== EXTRACTED QUESTION PAPER TEXT ===',
+      '=== QUESTION PAPER REFERENCE TEXT (NOT STUDENT HANDWRITING) ===',
       cleanInput.questionPaperText
     );
   }
@@ -425,7 +513,7 @@ export function buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePape
   if (cleanInput.answerKeyText) {
     promptLines.push(
       '',
-      '=== PROVIDED ANSWER KEY / MARKING SCHEME TEXT ===',
+      '=== ANSWER KEY / MARKING SCHEME REFERENCE TEXT (NOT STUDENT HANDWRITING) ===',
       cleanInput.answerKeyText
     );
   }
@@ -433,182 +521,502 @@ export function buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePape
   const parts = [{ text: promptLines.join('\n') }];
 
   cleanInput.questionPaperImages.forEach((img, idx) => {
-    parts.push({ text: `Question Paper Reference — Page ${idx + 1} of ${cleanInput.questionPaperImages.length}:` });
+    parts.push({ text: `QUESTION PAPER REFERENCE IMAGE (NOT STUDENT HANDWRITING) \u2014 Page ${idx + 1} of ${cleanInput.questionPaperImages.length}:` });
     parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
   });
 
   cleanInput.answerKeyImages.forEach((img, idx) => {
-    parts.push({ text: `Official Answer Key / Marking Scheme — Page ${idx + 1} of ${cleanInput.answerKeyImages.length}:` });
+    parts.push({ text: `ANSWER KEY / MARKING SCHEME REFERENCE IMAGE (NOT STUDENT HANDWRITING) \u2014 Page ${idx + 1} of ${cleanInput.answerKeyImages.length}:` });
     parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
   });
 
   cleanInput.answerScriptImages.forEach((img, idx) => {
-    parts.push({ text: `Student Handwritten Answer Script — Page ${idx + 1} of ${cleanInput.answerScriptImages.length}:` });
+    parts.push({ text: `ANSWER SCRIPT PAGE (GRADE ONLY HANDWRITING VISIBLE HERE) \u2014 Page ${idx + 1} of ${cleanInput.answerScriptImages.length}:` });
     parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
   });
 
   return parts;
 }
 
-export function validateEvaluationSchema(rawEval, context = {}) {
-  if (!rawEval || typeof rawEval !== 'object' || Array.isArray(rawEval)) {
-    return { ok: false, error: 'Evaluation response is not a JSON object.' };
+function normalizeQuestionSection(rawSection, questionNumber) {
+  const secStr = cleanSingleLine(rawSection || '', 40);
+  if (/\bsection\s*b\b|\bsec\.?\s*b\b|^b$/i.test(secStr)) return 'Section B';
+  if (/\bsection\s*a\b|\bsec\.?\s*a\b|^a$/i.test(secStr)) return 'Section A';
+
+  const qMatch = String(questionNumber || '').match(/(?:^|\b)(?:Q(?:uestion)?\s*)?(\d+)/i);
+  if (qMatch) {
+    const qNum = parseInt(qMatch[1], 10);
+    if (Number.isFinite(qNum) && qNum >= 5) return 'Section B';
+  }
+  return 'Section A';
+}
+
+function isTranscriptionUnattempted(rawTranscription) {
+  const t = String(rawTranscription || '').trim();
+  if (!t) return true;
+  if (/^(?:not\s+attempted|unattempted|blank|left\s+blank|none|n\/a|-+|\u2014+)$/i.test(t)) return true;
+  return /\b(?:not\s+attempted|unattempted|left\s+blank|not\s+present\s+on\s+(?:the\s+)?uploaded|not\s+visible\s+on\s+(?:the\s+)?uploaded|no\s+(?:handwritten\s+)?answer\s+(?:written|found|present|visible|provided))\b/i.test(t);
+}
+
+function extractLeadingMcqOptionAndValue(rawText) {
+  const cleaned = String(rawText || '')
+    .replace(/^(?:correct\s+(?:option|answer)\s*[:=-]?\s*)/i, '')
+    .trim();
+  const optMatch = cleaned.match(/^\(?([a-dA-D])\)?(?:[.):\s-]+(.*))?$/);
+  const optionLetter = optMatch ? optMatch[1].toLowerCase() : null;
+  const rawRest = optMatch ? (optMatch[2] || '') : cleaned;
+  const normValue = rawRest
+    .toLowerCase()
+    .replace(/[.,;]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { optionLetter, normValue };
+}
+
+function doesMcqTranscriptionMatchVerified(transcription, verified) {
+  if (!transcription || !verified) return false;
+  const stu = extractLeadingMcqOptionAndValue(transcription);
+  const ver = extractLeadingMcqOptionAndValue(verified);
+
+  if (stu.optionLetter && ver.optionLetter) {
+    return stu.optionLetter === ver.optionLetter;
+  }
+  if (stu.normValue.length >= 2 && ver.normValue.length >= 2) {
+    if (stu.normValue === ver.normValue) return true;
+    // Handle e.g. "+40 cm" vs "+40 cm (convex)" where verified starts with exact value followed by explanation
+    if (
+      stu.normValue.length >= 3 &&
+      (ver.normValue.startsWith(`${stu.normValue} (`) || ver.normValue.startsWith(`${stu.normValue};`) || ver.normValue.startsWith(`${stu.normValue},`))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasPositiveContradictionOverride(rawFeedback, rawVerdict) {
+  const combined = `${rawVerdict || ''} ${rawFeedback || ''}`.trim();
+  if (!combined) return false;
+
+  // Explicit "Awarding full mark" / "Award full marks" without preceding negation
+  if (
+    /\b(?:award(?:ing)?\s+full\s+marks?|deserves?\s+full\s+marks?)\b/i.test(combined) &&
+    !/\b(?:not|cannot|can't|never|don't|do\s+not)\s+award(?:ing)?\s+full\s+marks?\b/i.test(combined)
+  ) {
+    return true;
   }
 
-  const subject = cleanSingleLine(rawEval.subject || context.fallbackSubject || 'ICSE Subject', 100);
-  const paperTitle = cleanSingleLine(
-    rawEval.paperTitle || context.fallbackTitle || `ICSE Class X ${subject} — Checked Script`,
-    240
+  // Final verdict/sentence explicitly states student's answer is correct / matches correct answer
+  const match = combined.match(
+    /\b(?:student(?:'s)?\s+answer(?:ed)?\b[^.!?\n]{0,70}\bis\s+correct|answer\s+is\s+correct|matches\s+(?:the\s+)?(?:verified\s+)?correct\s+answer|which\s+is\s+correct)\b/i
   );
+  if (!match) return false;
 
-  const maxMarks = roundTo2(rawEval.maxMarks);
-  if (!Number.isFinite(maxMarks) || maxMarks <= 0 || maxMarks > 200) {
-    return { ok: false, error: 'Evaluation has invalid maxMarks.' };
+  const tailAfterMatch = combined.slice((match.index || 0) + match[0].length);
+  if (/\b(?:not\s+correct|is\s+incorrect|however\b[^.]*\bincorrect|but\b[^.]*\bincorrect)\b/i.test(tailAfterMatch)) {
+    return false;
+  }
+  // Ensure the match itself wasn't negated right before it (e.g. "not the case that answer is correct")
+  const prefixBeforeMatch = combined.slice(Math.max(0, (match.index || 0) - 20), match.index || 0);
+  if (/\b(?:not|never|isn't)\s*$/i.test(prefixBeforeMatch)) {
+    return false;
+  }
+  return true;
+}
+
+function buildDeterministicExaminerSummary({
+  awardedMarks,
+  attemptedMaxMarks,
+  attemptedPercentage,
+  paperMaxMarks,
+  isPartialScript,
+  attemptedCount,
+  sectionA,
+  sectionB,
+  mistakeBreakdown,
+  weakChapters
+}) {
+  const scopePart = isPartialScript
+    ? ` across ${attemptedCount} attempted question${attemptedCount === 1 ? '' : 's'} (partial script check of ${paperMaxMarks}-mark paper; unuploaded sections excluded)`
+    : ` across ${attemptedCount} graded question${attemptedCount === 1 ? '' : 's'}`;
+
+  const secParts = [];
+  if (sectionA.attemptedCount > 0) {
+    secParts.push(`Section A: ${sectionA.awarded}/${sectionA.attemptedMax} (${sectionA.percentage}%)`);
+  }
+  if (sectionB.attemptedCount > 0) {
+    secParts.push(`Section B: ${sectionB.awarded}/${sectionB.attemptedMax} (${sectionB.percentage}%)`);
+  }
+  const secSentence = secParts.length > 0 ? ` ${secParts.join('; ')}.` : '';
+
+  if (weakChapters.length === 0 || awardedMarks >= attemptedMaxMarks) {
+    return `Scored ${awardedMarks}/${attemptedMaxMarks} (${attemptedPercentage}%)${scopePart}.${secSentence} Accurate CISCE presentation across all attempted questions.`;
   }
 
-  let awardedMarks = roundTo2(rawEval.awardedMarks);
-  if (!Number.isFinite(awardedMarks) || awardedMarks < 0) {
-    return { ok: false, error: 'Evaluation has invalid awardedMarks.' };
-  }
-  if (awardedMarks > maxMarks) {
-    awardedMarks = maxMarks;
+  const topMistakeEntry = MISTAKE_TYPES
+    .map(k => [k, mistakeBreakdown[k] || 0])
+    .sort((a, b) => b[1] - a[1])[0];
+  const mistakeNote = topMistakeEntry && topMistakeEntry[1] > 0
+    ? ` Primary deduction area: ${MISTAKE_TYPE_LABELS[topMistakeEntry[0]]} (${topMistakeEntry[1]} question${topMistakeEntry[1] === 1 ? '' : 's'}).`
+    : '';
+  const focusNote = ` Focus revision on ${weakChapters.slice(0, 3).join(', ')}.`;
+
+  return `Scored ${awardedMarks}/${attemptedMaxMarks} (${attemptedPercentage}%)${scopePart}.${secSentence}${mistakeNote}${focusNote}`;
+}
+
+/**
+ * Pure, deterministic server-side reconciliation engine:
+ *  - Reconciles per-question marks, contradictions, MCQ rules, and chain-of-thought leaks
+ *  - Rejects zero-attempt / unreadable scripts (zeroAttempted: true -> HTTP 422)
+ *  - Computes top-level totals, partial-script metadata, Section A/B stats, mistake counts,
+ *    and weak chapters 100% deterministically from attempted questions[] (NEVER trusting LLM totals).
+ */
+export function reconcileEvaluationReport(rawAiJson, context = {}) {
+  if (!rawAiJson || typeof rawAiJson !== 'object' || Array.isArray(rawAiJson)) {
+    return { ok: false, code: 'INVALID_AI_SCHEMA', error: 'Evaluation response is not a JSON object.' };
   }
 
-  const computedPct = roundTo1(Math.min(100, Math.max(0, (awardedMarks / maxMarks) * 100)));
-  const rawPct = Number(rawEval.percentage);
-  const percentage = Number.isFinite(rawPct) && rawPct >= 0 && rawPct <= 100 && Math.abs(rawPct - computedPct) <= 2.5
-    ? roundTo1(rawPct)
-    : computedPct;
+  if (!Array.isArray(rawAiJson.questions)) {
+    return { ok: false, code: 'INVALID_AI_SCHEMA', error: 'Evaluation must contain a questions array.' };
+  }
 
-  const rawConf = cleanSingleLine(rawEval.readabilityConfidence || 'medium', 20).toLowerCase();
+  if (rawAiJson.questions.length > 100) {
+    return { ok: false, code: 'INVALID_AI_SCHEMA', error: 'Evaluation exceeds maximum supported question count.' };
+  }
+
+  if (rawAiJson.questions.length === 0) {
+    return {
+      ok: false,
+      code: 'ZERO_ATTEMPTED_QUESTIONS',
+      zeroAttempted: true,
+      statusCode: 422,
+      error: ZERO_ATTEMPTED_ERROR_MESSAGE
+    };
+  }
+
+  const subject = cleanSingleLine(
+    context.fallbackSubject || rawAiJson.subject || 'ICSE Subject',
+    100
+  );
+  const paperTitle = deriveEvaluationPaperTitle({
+    customTitle: context.customTitle || context.fallbackTitle || '',
+    sourcePaper: context.sourcePaper || null,
+    aiPaperTitle: rawAiJson.paperTitle || '',
+    questionPaperFileName: context.questionPaperFileName || '',
+    subject
+  });
+
+  const rawConf = cleanSingleLine(rawAiJson.readabilityConfidence || 'medium', 20).toLowerCase();
   const readabilityConfidence = ['high', 'medium', 'low'].includes(rawConf) ? rawConf : 'medium';
 
-  const examinerSummary = cleanText(
-    rawEval.examinerSummary || 'Script evaluated against CISCE Class X step-marking guidelines.',
-    1200
-  );
+  const normalizedQuestions = [];
 
-  if (!Array.isArray(rawEval.questions) || rawEval.questions.length === 0 || rawEval.questions.length > 80) {
-    return { ok: false, error: 'Evaluation must contain a non-empty questions array.' };
-  }
-
-  const derivedMistakes = {
-    conceptual_gap: 0,
-    missing_keywords: 0,
-    calculation_formula: 0,
-    units_diagram: 0,
-    misread_question: 0,
-    incomplete_step: 0
-  };
-
-  const questions = [];
-  for (let i = 0; i < rawEval.questions.length; i++) {
-    const rq = rawEval.questions[i];
+  for (let i = 0; i < rawAiJson.questions.length; i++) {
+    const rq = rawAiJson.questions[i];
     if (!rq || typeof rq !== 'object' || Array.isArray(rq)) {
-      return { ok: false, error: `Question entry ${i + 1} is invalid.` };
+      return { ok: false, code: 'INVALID_AI_SCHEMA', error: `Question entry ${i + 1} is invalid.` };
     }
 
-    const qMax = roundTo2(rq.maxMarks);
-    if (!Number.isFinite(qMax) || qMax <= 0 || qMax > 40) {
-      return { ok: false, error: `Question ${i + 1} has invalid maxMarks.` };
+    const rawMaxNum = Number(rq.maxMarks);
+    if (!Number.isFinite(rawMaxNum) || rawMaxNum <= 0) {
+      return { ok: false, code: 'INVALID_AI_SCHEMA', error: `Question ${i + 1} has invalid maxMarks.` };
+    }
+    const maxMarks = Math.min(20, Math.max(0.5, roundHalf(rawMaxNum)));
+
+    const questionNumber = cleanSingleLine(rq.questionNumber || `Q${i + 1}`, 40);
+    const section = normalizeQuestionSection(rq.section, questionNumber);
+    const chapter = cleanSingleLine(rq.chapter || subject, 120) || subject;
+    const isMcq = Boolean(rq.isMcq) || (/^Q(?:uestion)?\s*1\s*\(/i.test(questionNumber) && maxMarks === 1);
+
+    const rawTranscriptionInput = cleanText(
+      rq.studentAnswerTranscription !== undefined
+        ? rq.studentAnswerTranscription
+        : (rq.studentAnswerSummary || ''),
+      700
+    );
+    const hasLegacySummaryOnly =
+      rq.attempted === undefined &&
+      rq.studentAnswerTranscription === undefined &&
+      !rawTranscriptionInput &&
+      Number(rq.awardedMarks) > 0;
+
+    const verifiedCorrectAnswer = cleanChainOfThoughtAndNotation(
+      rq.verifiedCorrectAnswer !== undefined
+        ? rq.verifiedCorrectAnswer
+        : (rq.modelAnswerSnippet || ''),
+      900
+    );
+    const comparisonVerdict = cleanChainOfThoughtAndNotation(rq.comparisonVerdict || '', 500);
+
+    const rawStatusLower = cleanSingleLine(rq.status || '', 24).toLowerCase();
+    const explicitlyUnattempted =
+      rq.attempted === false ||
+      rawStatusLower === 'unattempted' ||
+      (!hasLegacySummaryOnly && isTranscriptionUnattempted(rawTranscriptionInput));
+
+    if (explicitlyUnattempted) {
+      const cleanUnattemptedText = 'Not attempted on uploaded pages';
+      normalizedQuestions.push({
+        questionNumber,
+        section,
+        chapter,
+        isMcq,
+        attempted: false,
+        studentAnswerTranscription: cleanUnattemptedText,
+        studentAnswerSummary: cleanUnattemptedText,
+        verifiedCorrectAnswer,
+        modelAnswerSnippet: verifiedCorrectAnswer,
+        comparisonVerdict: comparisonVerdict || 'Question not attempted on uploaded script pages.',
+        maxMarks,
+        awardedMarks: 0,
+        status: 'unattempted',
+        mistakeType: null,
+        missingKeywords: [],
+        feedback: 'Not attempted on uploaded answer script pages.'
+      });
+      continue;
     }
 
-    let qAwarded = roundTo2(rq.awardedMarks);
-    if (!Number.isFinite(qAwarded) || qAwarded < 0) qAwarded = 0;
-    if (qAwarded > qMax) qAwarded = qMax;
+    // Attempted question
+    let awardedMarks = Number.isFinite(Number(rq.awardedMarks)) ? Number(rq.awardedMarks) : 0;
+    awardedMarks = (isMcq && maxMarks === 1) ? Math.round(awardedMarks) : roundHalf(awardedMarks);
+    awardedMarks = Math.min(maxMarks, Math.max(0, awardedMarks));
 
-    const rawStatus = cleanSingleLine(rq.status || '', 24).toLowerCase();
-    let status = 'partial';
-    if (qAwarded >= qMax) status = 'correct';
-    else if (qAwarded <= 0) status = rawStatus === 'unattempted' ? 'unattempted' : 'incorrect';
-    else if (['correct', 'partial', 'incorrect', 'unattempted'].includes(rawStatus)) status = rawStatus;
+    const rawFeedbackStr = String(rq.feedback || '');
+    const rawVerdictStr = String(rq.comparisonVerdict || '');
+    let reconciledFromContradiction = false;
 
-    const rawMistake = cleanSingleLine(rq.mistakeType || '', 40).toLowerCase();
-    const mistakeType = qAwarded >= qMax
-      ? 'none'
-      : (MISTAKE_TYPES.includes(rawMistake) ? rawMistake : 'incomplete_step');
-
-    if (mistakeType !== 'none' && derivedMistakes[mistakeType] !== undefined) {
-      derivedMistakes[mistakeType] += 1;
+    if (maxMarks === 1 && awardedMarks === 0) {
+      const verdictContradictsZero = hasPositiveContradictionOverride(rawFeedbackStr, rawVerdictStr);
+      const mcqExactMatch = isMcq && doesMcqTranscriptionMatchVerified(rawTranscriptionInput, verifiedCorrectAnswer);
+      if (verdictContradictsZero || mcqExactMatch) {
+        awardedMarks = maxMarks;
+        reconciledFromContradiction = true;
+      }
     }
 
-    const missingKeywords = Array.isArray(rq.missingKeywords)
+    const status = awardedMarks >= maxMarks
+      ? 'correct'
+      : (awardedMarks <= 0 ? 'incorrect' : 'partial');
+
+    let missingKeywords = Array.isArray(rq.missingKeywords)
       ? rq.missingKeywords
           .filter(k => typeof k === 'string')
-          .map(k => cleanSingleLine(k, 80))
+          .map(k => cleanChainOfThoughtAndNotation(cleanSingleLine(k, 80), 80))
           .filter(Boolean)
           .slice(0, 8)
       : [];
 
-    questions.push({
-      questionNumber: cleanSingleLine(rq.questionNumber || `Q${i + 1}`, 40),
-      section: cleanSingleLine(rq.section || 'Section A', 40),
-      chapter: cleanSingleLine(rq.chapter || subject, 120),
-      maxMarks: qMax,
-      awardedMarks: qAwarded,
+    const rawMistake = cleanSingleLine(rq.mistakeType || '', 40).toLowerCase();
+    let mistakeType = null;
+
+    if (status === 'correct') {
+      mistakeType = null;
+      missingKeywords = [];
+    } else {
+      let candidate = MISTAKE_TYPES.includes(rawMistake) ? rawMistake : null;
+      if (isMcq && maxMarks === 1) {
+        missingKeywords = [];
+        if (candidate === 'missing_keywords') {
+          candidate = 'conceptual_gap';
+        }
+      }
+      mistakeType = candidate || 'conceptual_gap';
+    }
+
+    let feedback = '';
+    if (reconciledFromContradiction) {
+      feedback = verifiedCorrectAnswer
+        ? `Correct. ${verifiedCorrectAnswer}`
+        : 'Correct answer awarded full mark.';
+    } else {
+      feedback = cleanChainOfThoughtAndNotation(rawFeedbackStr, 900);
+      if (status === 'correct' && /^incorrect\b/i.test(feedback)) {
+        feedback = verifiedCorrectAnswer
+          ? `Correct. ${verifiedCorrectAnswer}`
+          : 'Full marks awarded per CISCE marking scheme.';
+      }
+      if (!feedback) {
+        feedback = status === 'correct'
+          ? 'Full marks awarded per CISCE marking scheme.'
+          : 'Evaluated per CISCE Class X step-marking rubric.';
+      }
+    }
+
+    const cleanStudentText = cleanChainOfThoughtAndNotation(
+      rawTranscriptionInput || 'Attempted on answer script.',
+      700
+    );
+
+    normalizedQuestions.push({
+      questionNumber,
+      section,
+      chapter,
+      isMcq,
+      attempted: true,
+      studentAnswerTranscription: cleanStudentText,
+      studentAnswerSummary: cleanStudentText,
+      verifiedCorrectAnswer,
+      modelAnswerSnippet: verifiedCorrectAnswer,
+      comparisonVerdict,
+      maxMarks,
+      awardedMarks,
       status,
       mistakeType,
-      studentAnswerSummary: cleanText(rq.studentAnswerSummary || 'Attempted on script.', 700),
-      feedback: cleanText(rq.feedback || 'Evaluated per CISCE marking scheme.', 900),
       missingKeywords,
-      modelAnswerSnippet: cleanText(rq.modelAnswerSnippet || '', 900)
+      feedback
     });
   }
 
-  // Normalize sectionBreakdown
-  const rawSec = rawEval.sectionBreakdown && typeof rawEval.sectionBreakdown === 'object'
-    ? rawEval.sectionBreakdown
-    : {};
-  const normalizeSectionStat = (rawObj, defaultLabel) => {
-    if (!rawObj || typeof rawObj !== 'object') {
-      return { awarded: 0, max: 0, percentage: 0, notes: '' };
-    }
-    const sMax = Math.max(0, roundTo2(rawObj.max));
-    const sAwarded = Math.min(sMax, Math.max(0, roundTo2(rawObj.awarded)));
-    const sPct = sMax > 0 ? roundTo1((sAwarded / sMax) * 100) : 0;
+  // 2. Zero-Attempt / Unreadable Script Guard
+  const attemptedQuestions = normalizedQuestions.filter(q => q.attempted);
+  if (attemptedQuestions.length === 0) {
     return {
-      awarded: sAwarded,
-      max: sMax,
-      percentage: sPct,
-      notes: cleanText(rawObj.notes || `${defaultLabel} checked.`, 400)
+      ok: false,
+      code: 'ZERO_ATTEMPTED_QUESTIONS',
+      zeroAttempted: true,
+      statusCode: 422,
+      error: ZERO_ATTEMPTED_ERROR_MESSAGE
+    };
+  }
+
+  // 3. Deterministic Aggregates & Partial-Script Mode (strictly from attemptedQuestions)
+  const awardedMarks = roundHalf(attemptedQuestions.reduce((sum, q) => sum + q.awardedMarks, 0));
+  const attemptedMaxMarks = roundHalf(attemptedQuestions.reduce((sum, q) => sum + q.maxMarks, 0));
+
+  const sourcePaperMax = Number(context.sourcePaper && context.sourcePaper.maxMarks) || 0;
+  const rawPaperMaxCandidate = Number(rawAiJson.paperMaxMarks ?? rawAiJson.maxMarks) || 0;
+  const boundedAiPaperMax = rawPaperMaxCandidate > 0 && rawPaperMaxCandidate <= 200 ? roundHalf(rawPaperMaxCandidate) : 0;
+
+  const paperMaxMarks = sourcePaperMax > 0
+    ? roundHalf(sourcePaperMax)
+    : Math.max(boundedAiPaperMax, attemptedMaxMarks);
+
+  const isPartialScript = paperMaxMarks > 0 && attemptedMaxMarks < paperMaxMarks * 0.85;
+  const attemptedPercentage = attemptedMaxMarks > 0
+    ? roundTo1(Math.min(100, Math.max(0, (awardedMarks / attemptedMaxMarks) * 100)))
+    : 0;
+  const fullPaperPercentage = paperMaxMarks > 0
+    ? roundTo1(Math.min(100, Math.max(0, (awardedMarks / paperMaxMarks) * 100)))
+    : attemptedPercentage;
+
+  // Ensure DB max_marks >= awarded_marks while reflecting partial vs full paper accurately
+  const effectiveFullMax = Math.max(paperMaxMarks, attemptedMaxMarks);
+  const maxMarks = isPartialScript ? attemptedMaxMarks : effectiveFullMax;
+  const percentage = isPartialScript
+    ? attemptedPercentage
+    : roundTo1(Math.min(100, Math.max(0, (awardedMarks / effectiveFullMax) * 100)));
+
+  const buildSectionStat = (secLabel) => {
+    const secQuestions = attemptedQuestions.filter(q => q.section === secLabel);
+    const attemptedCount = secQuestions.length;
+    if (attemptedCount === 0) {
+      return {
+        attemptedCount: 0,
+        awarded: 0,
+        attemptedMax: 0,
+        max: 0,
+        percentage: null,
+        notes: `${secLabel} not attempted on uploaded pages.`
+      };
+    }
+    const secAwarded = roundHalf(secQuestions.reduce((sum, q) => sum + q.awardedMarks, 0));
+    const secAttemptedMax = roundHalf(secQuestions.reduce((sum, q) => sum + q.maxMarks, 0));
+    const secPct = secAttemptedMax > 0
+      ? roundTo1(Math.min(100, Math.max(0, (secAwarded / secAttemptedMax) * 100)))
+      : 0;
+    return {
+      attemptedCount,
+      awarded: secAwarded,
+      attemptedMax: secAttemptedMax,
+      max: secAttemptedMax,
+      percentage: secPct,
+      notes: `${secAwarded}/${secAttemptedMax} (${secPct}%) across ${attemptedCount} attempted question${attemptedCount === 1 ? '' : 's'}.`
     };
   };
 
   const sectionBreakdown = {
-    sectionA: normalizeSectionStat(rawSec.sectionA, 'Section A'),
-    sectionB: normalizeSectionStat(rawSec.sectionB, 'Section B')
+    sectionA: buildSectionStat('Section A'),
+    sectionB: buildSectionStat('Section B')
   };
 
-  // Normalize mistakeBreakdown
-  const rawMb = rawEval.mistakeBreakdown && typeof rawEval.mistakeBreakdown === 'object'
-    ? rawEval.mistakeBreakdown
-    : {};
+  // Mistake tally strictly over attempted questions with status 'incorrect' or 'partial'
   const mistakeBreakdown = {};
   for (const key of MISTAKE_TYPES) {
-    const val = Number(rawMb[key]);
-    mistakeBreakdown[key] = Number.isFinite(val) && val >= 0
-      ? Math.floor(val)
-      : derivedMistakes[key];
+    mistakeBreakdown[key] = 0;
+  }
+  for (const q of attemptedQuestions) {
+    if ((q.status === 'incorrect' || q.status === 'partial') && q.mistakeType && mistakeBreakdown[q.mistakeType] !== undefined) {
+      mistakeBreakdown[q.mistakeType] += 1;
+    }
   }
 
-  const weakChapters = Array.isArray(rawEval.weakChapters)
-    ? Array.from(
-        new Set(
-          rawEval.weakChapters
-            .filter(c => typeof c === 'string')
-            .map(c => cleanSingleLine(c, 120))
-            .filter(Boolean)
-        )
-      ).slice(0, 10)
-    : [];
+  // Weak chapters strictly ranked by (marksLost desc, questionCount desc) across attempted questions where awardedMarks < maxMarks
+  const weakChapterMap = new Map();
+  for (const q of attemptedQuestions) {
+    const lost = roundHalf(q.maxMarks - q.awardedMarks);
+    if (lost <= 0) continue;
+    const key = q.chapter.toLowerCase();
+    const existing = weakChapterMap.get(key);
+    if (existing) {
+      existing.marksLost = roundHalf(existing.marksLost + lost);
+      existing.questionCount += 1;
+    } else {
+      weakChapterMap.set(key, {
+        chapter: q.chapter,
+        marksLost: lost,
+        questionCount: 1
+      });
+    }
+  }
 
-  const repeatedPatterns = Array.isArray(rawEval.repeatedPatterns)
-    ? rawEval.repeatedPatterns
-        .filter(p => typeof p === 'string')
-        .map(p => cleanSingleLine(p, 240))
-        .filter(Boolean)
-        .slice(0, 8)
-    : [];
+  const weakChapters = Array.from(weakChapterMap.values())
+    .sort((a, b) => b.marksLost - a.marksLost || b.questionCount - a.questionCount || a.chapter.localeCompare(b.chapter))
+    .slice(0, 6)
+    .map(item => item.chapter);
+
+  // Sanitize repeatedPatterns (drop if no marks were lost, or if pattern hallucinates an unattempted section)
+  let repeatedPatterns = [];
+  if (weakChapters.length > 0 && Array.isArray(rawAiJson.repeatedPatterns)) {
+    repeatedPatterns = rawAiJson.repeatedPatterns
+      .filter(p => typeof p === 'string')
+      .map(p => cleanChainOfThoughtAndNotation(cleanSingleLine(p, 240), 240))
+      .filter(p => {
+        if (!p || /^<string/i.test(p)) return false;
+        if (sectionBreakdown.sectionB.attemptedCount === 0 && /\bsection\s*b\b/i.test(p)) return false;
+        if (sectionBreakdown.sectionA.attemptedCount === 0 && /\bsection\s*a\b/i.test(p)) return false;
+        return true;
+      })
+      .slice(0, 4);
+  }
+
+  // Examiner Summary Consistency Guard
+  let examinerSummary = cleanChainOfThoughtAndNotation(rawAiJson.examinerSummary || '', 1100);
+  const mentionsUnattemptedSecB =
+    sectionBreakdown.sectionB.attemptedCount === 0 && /\bsection\s*b\b/i.test(examinerSummary);
+  const mentionsUnattemptedSecA =
+    sectionBreakdown.sectionA.attemptedCount === 0 && /\bsection\s*a\b/i.test(examinerSummary);
+  const hasPlaceholderOrHallucinatedSummary =
+    !examinerSummary ||
+    examinerSummary.length < 16 ||
+    /^<string/i.test(examinerSummary) ||
+    mentionsUnattemptedSecB ||
+    mentionsUnattemptedSecA;
+
+  if (hasPlaceholderOrHallucinatedSummary) {
+    examinerSummary = buildDeterministicExaminerSummary({
+      awardedMarks,
+      attemptedMaxMarks,
+      attemptedPercentage,
+      paperMaxMarks,
+      isPartialScript,
+      attemptedCount: attemptedQuestions.length,
+      sectionA: sectionBreakdown.sectionA,
+      sectionB: sectionBreakdown.sectionB,
+      mistakeBreakdown,
+      weakChapters
+    });
+  }
 
   return {
     ok: true,
@@ -618,16 +1026,24 @@ export function validateEvaluationSchema(rawEval, context = {}) {
       maxMarks,
       awardedMarks,
       percentage,
+      isPartialScript,
+      attemptedMaxMarks,
+      paperMaxMarks,
+      attemptedPercentage,
+      fullPaperPercentage,
       readabilityConfidence,
       examinerSummary,
       sectionBreakdown,
       mistakeBreakdown,
       weakChapters,
       repeatedPatterns,
-      questions
+      questions: normalizedQuestions
     }
   };
 }
+
+// Backwards-compatible alias
+export const validateEvaluationSchema = reconcileEvaluationReport;
 
 export function computeEvaluationAnalytics(evaluationsDesc = []) {
   const list = Array.isArray(evaluationsDesc) ? evaluationsDesc : [];
@@ -662,10 +1078,15 @@ export function computeEvaluationAnalytics(evaluationsDesc = []) {
     const overallPct = roundTo1(Number(item.percentage) || 0);
     sumPct += overallPct;
 
-    const secAMax = Number(item.sectionAMax ?? item.section_a_max ?? 0);
-    const secAAwarded = Number(item.sectionAAwarded ?? item.section_a_awarded ?? 0);
-    const secBMax = Number(item.sectionBMax ?? item.section_b_max ?? 0);
-    const secBAwarded = Number(item.sectionBAwarded ?? item.section_b_awarded ?? 0);
+    const rawSecAMax = item.sectionAMax !== undefined ? item.sectionAMax : item.section_a_max;
+    const rawSecAAwarded = item.sectionAAwarded !== undefined ? item.sectionAAwarded : item.section_a_awarded;
+    const rawSecBMax = item.sectionBMax !== undefined ? item.sectionBMax : item.section_b_max;
+    const rawSecBAwarded = item.sectionBAwarded !== undefined ? item.sectionBAwarded : item.section_b_awarded;
+
+    const secAMax = rawSecAMax !== null && rawSecAMax !== undefined ? Number(rawSecAMax) : 0;
+    const secAAwarded = rawSecAAwarded !== null && rawSecAAwarded !== undefined ? Number(rawSecAAwarded) : 0;
+    const secBMax = rawSecBMax !== null && rawSecBMax !== undefined ? Number(rawSecBMax) : 0;
+    const secBAwarded = rawSecBAwarded !== null && rawSecBAwarded !== undefined ? Number(rawSecBAwarded) : 0;
 
     const sectionAPct = secAMax > 0 ? roundTo1(Math.min(100, Math.max(0, (secAAwarded / secAMax) * 100))) : null;
     const sectionBPct = secBMax > 0 ? roundTo1(Math.min(100, Math.max(0, (secBAwarded / secBMax) * 100))) : null;
@@ -697,11 +1118,19 @@ export function computeEvaluationAnalytics(evaluationsDesc = []) {
       }
     }
 
+    const evalJson = item.evaluation || item.evaluation_json || null;
+    const isPartialScript = Boolean(
+      item.isPartialScript !== undefined
+        ? item.isPartialScript
+        : (evalJson && evalJson.isPartialScript)
+    );
+
     return {
       id: item.id,
       date: item.createdAt || item.created_at || null,
       paperTitle: item.paperTitle || item.paper_title || 'Practice Test',
       subject: item.subject || 'ICSE',
+      isPartialScript,
       overallPct,
       sectionAPct,
       sectionBPct
@@ -832,23 +1261,30 @@ async function fetchUserEvaluations(userId, subjectFilter, accessToken, sbConfig
 
   return rows
     .filter(r => r && typeof r === 'object' && typeof r.id === 'string')
-    .map(r => ({
-      id: r.id,
-      subject: cleanSingleLine(r.subject || 'ICSE', 100),
-      paperTitle: cleanSingleLine(r.paper_title || 'Practice Test', 240),
-      sourcePaperId: typeof r.source_paper_id === 'string' ? r.source_paper_id : null,
-      maxMarks: Number(r.max_marks) || 0,
-      awardedMarks: Number(r.awarded_marks) || 0,
-      percentage: Number(r.percentage) || 0,
-      sectionAAwarded: r.section_a_awarded !== null && r.section_a_awarded !== undefined ? Number(r.section_a_awarded) : null,
-      sectionAMax: r.section_a_max !== null && r.section_a_max !== undefined ? Number(r.section_a_max) : null,
-      sectionBAwarded: r.section_b_awarded !== null && r.section_b_awarded !== undefined ? Number(r.section_b_awarded) : null,
-      sectionBMax: r.section_b_max !== null && r.section_b_max !== undefined ? Number(r.section_b_max) : null,
-      weakChapters: Array.isArray(r.weak_chapters) ? r.weak_chapters : [],
-      mistakeCounts: r.mistake_counts && typeof r.mistake_counts === 'object' ? r.mistake_counts : {},
-      evaluation: r.evaluation_json && typeof r.evaluation_json === 'object' ? r.evaluation_json : null,
-      createdAt: typeof r.created_at === 'string' ? r.created_at : null
-    }));
+    .map(r => {
+      const evalJson = r.evaluation_json && typeof r.evaluation_json === 'object' ? r.evaluation_json : null;
+      const maxMarks = Number(r.max_marks) || 0;
+      return {
+        id: r.id,
+        subject: cleanSingleLine(r.subject || 'ICSE', 100),
+        paperTitle: cleanSingleLine(r.paper_title || 'Practice Test', 240),
+        sourcePaperId: typeof r.source_paper_id === 'string' ? r.source_paper_id : null,
+        maxMarks,
+        awardedMarks: Number(r.awarded_marks) || 0,
+        percentage: Number(r.percentage) || 0,
+        isPartialScript: Boolean(evalJson && evalJson.isPartialScript),
+        paperMaxMarks: Number(evalJson && evalJson.paperMaxMarks) || maxMarks,
+        attemptedMaxMarks: Number(evalJson && evalJson.attemptedMaxMarks) || maxMarks,
+        sectionAAwarded: r.section_a_awarded !== null && r.section_a_awarded !== undefined ? Number(r.section_a_awarded) : null,
+        sectionAMax: r.section_a_max !== null && r.section_a_max !== undefined ? Number(r.section_a_max) : null,
+        sectionBAwarded: r.section_b_awarded !== null && r.section_b_awarded !== undefined ? Number(r.section_b_awarded) : null,
+        sectionBMax: r.section_b_max !== null && r.section_b_max !== undefined ? Number(r.section_b_max) : null,
+        weakChapters: Array.isArray(r.weak_chapters) ? r.weak_chapters : [],
+        mistakeCounts: r.mistake_counts && typeof r.mistake_counts === 'object' ? r.mistake_counts : {},
+        evaluation: evalJson,
+        createdAt: typeof r.created_at === 'string' ? r.created_at : null
+      };
+    });
 }
 
 async function insertEvaluationRow(record, accessToken, sbConfig, fetchImpl) {
@@ -888,10 +1324,10 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
     throw err;
   }
 
-  const models = resolveGeminiModelChain(env);
+  const models = resolveEvaluatorModelChain(env);
   const parts = buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePaper);
 
-  // CRITICAL: Send ONLY responseMimeType & maxOutputTokens: 5120 (NO temperature/topP/topK/candidateCount)
+  // CRITICAL: Send ONLY responseMimeType & maxOutputTokens: 6144 (NO temperature/topP/topK/candidateCount)
   const requestPayload = {
     contents: [
       {
@@ -971,19 +1407,23 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
       throw err;
     }
 
-    const validated = validateEvaluationSchema(parsedJson, {
+    const reconciled = reconcileEvaluationReport(parsedJson, {
       fallbackSubject: cleanInput.subject,
-      fallbackTitle: cleanInput.paperTitle || (fetchedSourcePaper && fetchedSourcePaper.title)
+      customTitle: cleanInput.paperTitle,
+      sourcePaper: fetchedSourcePaper,
+      questionPaperFileName: cleanInput.questionPaperFileName
     });
-    if (!validated.ok) {
-      const err = new Error(`Evaluation failed schema validation: ${validated.error}`);
-      err.code = 'INVALID_AI_SCHEMA';
-      err.statusCode = 502;
+
+    if (!reconciled.ok) {
+      const err = new Error(reconciled.error || 'Evaluation failed deterministic reconciliation.');
+      err.code = reconciled.code || 'INVALID_AI_SCHEMA';
+      err.statusCode = reconciled.statusCode || 502;
+      err.zeroAttempted = Boolean(reconciled.zeroAttempted);
       throw err;
     }
 
     return {
-      evaluation: validated.evaluation,
+      evaluation: reconciled.evaluation,
       modelUsed: model
     };
   }
@@ -1170,7 +1610,7 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
   const billingSource = quotaResult.source === 'paid' ? 'paid' : 'free';
   const deductionId = quotaResult.deductionId || null;
 
-  // 6. Multimodal Gemini Evaluation + Auto Refund if Paid Credit Call Fails
+  // 6. Multimodal Gemini Evaluation + Zero-Attempt 422 Guard + Auto Refund if Paid Credit Call Fails
   let evaluated;
   try {
     evaluated = await evaluateScriptWithGeminiFallback(
@@ -1188,6 +1628,20 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
         quotaResult.evalCredits = (quotaResult.evalCredits || 0) + 1;
       }
     }
+
+    if (evalErr && evalErr.code === 'ZERO_ATTEMPTED_QUESTIONS') {
+      return jsonResponse(
+        {
+          error: ZERO_ATTEMPTED_ERROR_MESSAGE,
+          code: 'ZERO_ATTEMPTED_QUESTIONS',
+          refunded: creditRefunded,
+          creditRefunded,
+          quota: quotaResult
+        },
+        422
+      );
+    }
+
     const status = evalErr && Number.isInteger(evalErr.statusCode) ? evalErr.statusCode : 502;
     const safeError =
       evalErr && (evalErr.code === 'INVALID_AI_JSON' || evalErr.code === 'INVALID_AI_SCHEMA')
@@ -1197,6 +1651,7 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
       {
         error: safeError,
         code: (evalErr && evalErr.code) || 'EVALUATION_FAILED',
+        refunded: creditRefunded,
         creditRefunded,
         quota: quotaResult
       },
@@ -1212,7 +1667,7 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
   const secA = report.sectionBreakdown && report.sectionBreakdown.sectionA;
   const secB = report.sectionBreakdown && report.sectionBreakdown.sectionB;
 
-  // 7. Persist ONLY the structured text JSON report (ZERO raw images / ZERO base64)
+  // 7. Persist ONLY the structured text JSON report (ZERO raw images / ZERO base64; null for unattempted sections)
   let evaluationId = null;
   try {
     evaluationId = await insertEvaluationRow(
@@ -1224,10 +1679,10 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
         max_marks: report.maxMarks,
         awarded_marks: report.awardedMarks,
         percentage: report.percentage,
-        section_a_awarded: secA && secA.max > 0 ? secA.awarded : null,
-        section_a_max: secA && secA.max > 0 ? secA.max : null,
-        section_b_awarded: secB && secB.max > 0 ? secB.awarded : null,
-        section_b_max: secB && secB.max > 0 ? secB.max : null,
+        section_a_awarded: secA && secA.attemptedCount > 0 ? secA.awarded : null,
+        section_a_max: secA && secA.attemptedCount > 0 ? secA.max : null,
+        section_b_awarded: secB && secB.attemptedCount > 0 ? secB.awarded : null,
+        section_b_max: secB && secB.attemptedCount > 0 ? secB.max : null,
         weak_chapters: report.weakChapters,
         mistake_counts: report.mistakeBreakdown,
         evaluation_json: report

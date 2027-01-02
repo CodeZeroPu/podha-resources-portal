@@ -30,7 +30,7 @@
   </script>
 
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="/css/app.css?v=6c83e9df44">
+  <link rel="stylesheet" href="/css/app.css?v=f165d8d32b">
 
   <!-- Ultra-lightweight on mobile: NO background World Tree canvas animation on /evaluate -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
@@ -38,7 +38,7 @@
   <script src="/js/core.js?v=00e8b38adf" defer></script>
   <script src="/js/support.js?v=1adbf749e3" defer></script>
   <script src="/js/chat.js?v=23c76b2042" defer></script>
-  <script src="/js/evaluate.js?v=2477d9ce29" defer></script>
+  <script src="/js/evaluate.js?v=6a7e16764d" defer></script>
 </head>
 <body data-route="evaluate" class="min-h-screen flex flex-col text-[#f4f5f4] antialiased">
 
@@ -213,9 +213,10 @@
                   <span class="text-xs font-bold text-[#f4f5f4]">Question Paper (Required)</span>
                   <button type="button" id="evalClearQpBtn" class="hidden text-[11px] text-rose-300 hover:underline">Clear</button>
                 </div>
-                <p class="text-[11px] text-[#a1a7a5]">Upload a PDF (digital or scanned) or up to 4 clear photos.</p>
+                <p class="text-[11px] text-[#a1a7a5]">Upload a PDF (digital or scanned) or up to 4 clear photos. Tap &#8635; on any sideways page.</p>
                 <input id="evalQpFileInput" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple class="block w-full text-xs text-[#a1a7a5] file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-white/10 file:text-[#f4f5f4] file:font-semibold hover:file:bg-white/15 cursor-pointer">
                 <div id="evalQpStatusText" class="text-[11px] font-mono text-[#2dd4bf]">No question paper uploaded yet.</div>
+                <div id="evalQpThumbsGrid" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1.5"></div>
               </div>
 
               <div class="rounded-xl bg-black/30 border border-white/10 p-3.5 space-y-2">
@@ -226,6 +227,7 @@
                 <p class="text-[11px] text-[#a1a7a5]">Have your school's marking key PDF or photos? Attach up to 4 pages.</p>
                 <input id="evalKeyFileInput" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple class="block w-full text-xs text-[#a1a7a5] file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-white/10 file:text-[#f4f5f4] file:font-semibold hover:file:bg-white/15 cursor-pointer">
                 <div id="evalKeyStatusText" class="text-[11px] font-mono text-[#6d7572]">Optional &mdash; CISCE rubric used if omitted.</div>
+                <div id="evalKeyThumbsGrid" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1.5"></div>
               </div>
             </div>
           </div>
@@ -249,8 +251,9 @@
                 <span>Add Answer Photos or Scanned PDF</span>
               </label>
               <input id="evalScriptFileInput" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple class="sr-only">
-              <span class="text-[11px] text-[#a1a7a5]">Auto-compressed on device (&le; 1280px JPEG) for fast mobile uploads.</span>
+              <span class="text-[11px] text-[#a1a7a5]">Auto-compressed on device (&le; 1500px crisp JPEG) for fast mobile uploads.</span>
             </div>
+            <p class="text-[11px] text-[#2dd4bf]/90 leading-relaxed">Tip: Keep pages upright &amp; well-lit &mdash; tap &#8635; on any sideways photo before checking for best handwriting accuracy.</p>
 
             <div id="evalScriptThumbsGrid" class="hidden grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5 pt-1"></div>
           </div>
@@ -294,7 +297,7 @@
           </div>
           <h2 id="starterPackHeading" class="text-base sm:text-lg font-bold text-[#f4f5f4] tracking-tight">Board Starter Pack &mdash; &#8377;47 (One-Time)</h2>
           <p class="text-xs text-[#a1a7a5] leading-relaxed">
-            <strong class="text-[#f4f5f4]">20 Fresh AI Papers</strong> (20/40/80 marks, no daily 80-mark cap) + <strong class="text-[#f4f5f4]">10 Handwritten Script Checks</strong> + Priority AI Queue + No Expiry.
+            <strong class="text-[#f4f5f4]">20 Fresh AI Papers</strong> &mdash; any pattern (20/40/80 marks, no daily 80-mark cap) + <strong class="text-[#f4f5f4]">10 Handwritten Script Checks</strong> + Priority AI Queue + No Expiry.
           </p>
         </div>
         <div class="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-1.5 shrink-0">
@@ -307,7 +310,9 @@
 
       <!-- Active Checked Script Report (Hidden until evaluated or selected from history) -->
       <section id="evalReportSection" class="hidden lg-surface-dark rounded-[26px] p-5 sm:p-6 space-y-6">
-        <div id="evalReportMount" class="space-y-6"></div>
+        <div id="evalReportCard" class="space-y-6">
+          <div id="evalReportMount" class="space-y-6"></div>
+        </div>
       </section>
 
       <!-- Cross-Test Progress & Mistake Analytics Dashboard -->
