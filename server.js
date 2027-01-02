@@ -9,7 +9,8 @@
  *  - GET /api/stream/:fileId : Direct streaming proxy for Telegram PDFs (rate-limited + same-origin protected)
  *  - GET /api/resolve/:fileId: Resolves Telegram file metadata (rate-limited + same-origin protected)
  *  - GET /api/catalog        : Sanitized hierarchical catalog from catalog.json
- *  - GET /api/stats          : Summary statistics (total files, folders, subjects)
+   *  - GET /api/stats          : Summary statistics (total files, folders, subjects)
+ *  - GET & POST /api/ai-paper  : Signed-in CISCE AI Test Paper Generator (Supabase Auth + Quota + Gemini)
  *  - POST /api/files         : Ingest new files uploaded via Telegram bot in real-time
  *  - Static file serving     : Separated static frontend assets from ./public/ (Cloudflare Pages ready)
  */
@@ -117,8 +118,24 @@ const RATE_LIMIT_POLICIES = {
     windowMs: 5 * 60 * 1000,
     max: Math.max(1, Number(process.env.RATE_LIMIT_YOUTUBE_MAX) || 45),
     message: 'Too many video search requests. Please wait a moment and try again.'
+  },
+  aiPaper: {
+    key: 'ai-paper',
+    windowMs: 5 * 60 * 1000,
+    max: Math.max(1, Number(process.env.RATE_LIMIT_AI_PAPER_MAX) || 45),
+    message: 'Too many test paper requests from this network. Please wait a moment and try again.'
   }
 };
+
+let aiPaperModulePromise = null;
+function loadAiPaperFunctionModule() {
+  if (!aiPaperModulePromise) {
+    const { pathToFileURL } = require('url');
+    const modUrl = pathToFileURL(path.join(__dirname, 'functions', 'api', 'ai-paper.js')).href;
+    aiPaperModulePromise = import(modUrl);
+  }
+  return aiPaperModulePromise;
+}
 
 function getClientIp(req) {
   if (TRUST_PROXY_HOPS > 0 && req && req.headers && typeof req.headers['x-forwarded-for'] === 'string') {
@@ -1060,7 +1077,7 @@ const server = http.createServer((req, res) => {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Origin, Range, Content-Type, Accept');
+  res.setHeader('Access-Control-Allow-Headers', 'Origin, Range, Content-Type, Accept, Authorization');
   res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
 
   if (req.method === 'OPTIONS') {
@@ -1215,6 +1232,63 @@ const server = http.createServer((req, res) => {
           res.end(JSON.stringify({ ok: false, error: 'Failed to resolve document metadata.', fileId }));
         }
       });
+    return;
+  }
+
+  // --- API: GET & POST /api/ai-paper (Signed-In CISCE Auto Test Paper Generator — Full Parity with Pages Function) ---
+  if (pathname === '/api/ai-paper' && (req.method === 'GET' || req.method === 'POST')) {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.aiPaper)) return;
+
+    let rawBody = '';
+    let aborted = false;
+    req.on('data', chunk => {
+      rawBody += chunk;
+      if (rawBody.length > 32 * 1024) {
+        aborted = true;
+        res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'Request payload is too large.' }));
+        req.destroy();
+      }
+    });
+
+    req.on('end', () => {
+      if (aborted) return;
+      loadAiPaperFunctionModule()
+        .then(mod => {
+          const webHeaders = new Headers();
+          for (const [hk, hv] of Object.entries(req.headers || {})) {
+            if (Array.isArray(hv)) {
+              webHeaders.set(hk, hv.join(', '));
+            } else if (typeof hv === 'string') {
+              webHeaders.set(hk, hv);
+            }
+          }
+          const webRequest = new Request(reqUrl.toString(), {
+            method: req.method,
+            headers: webHeaders,
+            body: req.method === 'POST' ? rawBody : undefined
+          });
+          return mod.handleAiPaperRequest(webRequest, process.env);
+        })
+        .then(async webRes => {
+          const outHeaders = {};
+          webRes.headers.forEach((v, k) => {
+            outHeaders[k] = v;
+          });
+          const bodyText = await webRes.text();
+          if (!res.headersSent) {
+            res.writeHead(webRes.status, outHeaders);
+            res.end(bodyText);
+          }
+        })
+        .catch(err => {
+          console.error('[AiPaper] Handler error:', sanitizeErrorMessage(err && err.message));
+          if (!res.headersSent) {
+            res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ error: 'Internal server error handling AI paper request.' }));
+          }
+        });
+    });
     return;
   }
 

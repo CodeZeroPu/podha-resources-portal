@@ -1595,3 +1595,420 @@ html.reduce-glass .obs-fresh-toggle {
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   10. CISCE AI TEST PAPER GENERATOR STUDIO & A4 PRINT-TO-PDF BOARD SHEET
+   ========================================================================== */
+.ai-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-top-color: #2dd4bf;
+  animation: aiPaperSpin 0.8s linear infinite;
+}
+
+@keyframes aiPaperSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ai-exam-sheet {
+  background: rgba(11, 14, 16, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 20px 44px -18px rgba(0, 0, 0, 0.86);
+  color: #f4f5f4;
+}
+
+.ai-exam-header {
+  text-align: center;
+  padding-bottom: 1.1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  margin-bottom: 1.1rem;
+}
+
+.ai-exam-board-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #a1a7a5;
+}
+
+.ai-exam-title {
+  font-family: var(--font-serif);
+  font-size: clamp(1.2rem, 2.3vw, 1.55rem);
+  font-weight: 700;
+  color: #ffffff;
+  margin-top: 0.35rem;
+  letter-spacing: -0.01em;
+}
+
+.ai-exam-scope {
+  font-size: 0.76rem;
+  color: #a1a7a5;
+  margin-top: 0.35rem;
+  line-height: 1.45;
+}
+
+.ai-exam-meta-bar {
+  margin-top: 0.85rem;
+  padding-top: 0.65rem;
+  border-top: 1px dashed rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #e5e9e7;
+}
+
+.ai-exam-instructions {
+  margin-bottom: 1.4rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.ai-exam-instructions-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #e5e9e7;
+  margin-bottom: 0.4rem;
+}
+
+.ai-exam-instructions-list {
+  list-style: disc;
+  padding-left: 1.15rem;
+  font-size: 0.78rem;
+  line-height: 1.52;
+  color: #c7cdcb;
+}
+
+.ai-exam-instructions-list li + li {
+  margin-top: 0.2rem;
+}
+
+.ai-exam-section + .ai-exam-section {
+  margin-top: 1.85rem;
+}
+
+.ai-exam-section-header {
+  text-align: center;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 1.1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.ai-exam-section-name {
+  font-family: var(--font-serif);
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #ffffff;
+}
+
+.ai-exam-section-subtitle {
+  font-style: italic;
+  font-size: 0.76rem;
+  color: #a1a7a5;
+  margin-top: 0.15rem;
+}
+
+.ai-exam-question {
+  padding: 0.95rem 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ai-exam-question:last-child {
+  border-bottom: none;
+}
+
+.ai-exam-question-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+}
+
+.ai-exam-question-number {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: #ffffff;
+}
+
+.ai-exam-question-stem {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: #d4dad8;
+}
+
+.ai-exam-subparts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ai-exam-subpart-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.ai-exam-subpart-label {
+  width: 2.1rem;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #a1a7a5;
+  padding-top: 0.08rem;
+}
+
+.ai-exam-subpart-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ai-exam-subpart-prompt {
+  font-size: 0.88rem;
+  line-height: 1.56;
+  color: #f1f3f2;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.ai-exam-marks-tag {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+  padding-left: 0.35rem;
+}
+
+.ai-exam-marks-tag--question {
+  color: #2dd4bf;
+}
+
+.ai-exam-options-grid {
+  margin-top: 0.45rem;
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 0.3rem 1rem;
+}
+
+@media (min-width: 640px) {
+  .ai-exam-options-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ai-exam-option {
+  font-size: 0.83rem;
+  line-height: 1.45;
+  color: #d0d6d4;
+}
+
+.ai-exam-solution-controls {
+  margin-top: 0.75rem;
+  padding-left: 2.1rem;
+}
+
+.ai-reveal-scheme-btn {
+  padding: 0.3rem 0.75rem;
+  border-radius: 9999px;
+  background: rgba(20, 184, 166, 0.12);
+  border: 1px solid rgba(20, 184, 166, 0.35);
+  color: #5eead4;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ai-reveal-scheme-btn:hover {
+  background: rgba(20, 184, 166, 0.22);
+}
+
+.ai-question-marking-box {
+  margin-top: 0.65rem;
+  margin-left: 2.1rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  background: rgba(20, 184, 166, 0.07);
+  border: 1px solid rgba(20, 184, 166, 0.28);
+}
+
+.ai-question-marking-box.is-collapsed {
+  display: none;
+}
+
+.ai-question-marking-title {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #2dd4bf;
+  margin-bottom: 0.45rem;
+}
+
+.ai-question-marking-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.ai-question-marking-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  font-size: 0.81rem;
+  line-height: 1.5;
+}
+
+.ai-question-marking-label {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: #5eead4;
+  min-width: 3.4rem;
+}
+
+.ai-question-marking-text {
+  color: #e4ece9;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Dedicated A4 Crisp Black-on-White CISCE Examination Print Sheet */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 15mm;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) {
+    background: #ffffff !important;
+    color: #000000 !important;
+    min-height: 0 !important;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) #worldTreeCanvas,
+  body[data-route="prep"]:not(.pdf-viewer-open) #paperGrainOverlay,
+  body[data-route="prep"]:not(.pdf-viewer-open) .paper-vignette,
+  body[data-route="prep"]:not(.pdf-viewer-open) > header,
+  body[data-route="prep"]:not(.pdf-viewer-open) #studyChatBackdrop,
+  body[data-route="prep"]:not(.pdf-viewer-open) #studyChatDrawer,
+  body[data-route="prep"]:not(.pdf-viewer-open) #chapterProgressModal,
+  body[data-route="prep"]:not(.pdf-viewer-open) #mobileDockScrim,
+  body[data-route="prep"]:not(.pdf-viewer-open) #mobileBottomNav,
+  body[data-route="prep"]:not(.pdf-viewer-open) #portalToast,
+  body[data-route="prep"]:not(.pdf-viewer-open) .prep-screen-only,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-no-print {
+    display: none !important;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) #appWorkspaceShell,
+  body[data-route="prep"]:not(.pdf-viewer-open) main,
+  body[data-route="prep"]:not(.pdf-viewer-open) #ciscePaperStudioSection,
+  body[data-route="prep"]:not(.pdf-viewer-open) #aiPaperResultSection {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-sheet {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-header {
+    border-bottom: 2px solid #000000 !important;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-board-eyebrow,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-title,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-scope,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-meta-bar,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-instructions-title,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-instructions-list,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-section-name,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-section-subtitle,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-question-number,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-question-stem,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-subpart-label,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-subpart-prompt,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-option,
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-marks-tag {
+    color: #000000 !important;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-meta-bar {
+    border-top: 1px solid #333333 !important;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-instructions {
+    background: #ffffff !important;
+    border: 1px solid #222222 !important;
+    border-radius: 4px !important;
+    break-inside: avoid;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-section-header {
+    background: #f4f4f5 !important;
+    border-top: 1.5px solid #000000 !important;
+    border-bottom: 1.5px solid #000000 !important;
+    break-after: avoid;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-question {
+    border-bottom: 1px solid #d4d4d8 !important;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) .ai-exam-subpart {
+    break-inside: avoid;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) #aiPaperPrintSheet:not(.print-include-solutions) .ai-question-marking-box {
+    display: none !important;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) #aiPaperPrintSheet.print-include-solutions .ai-question-marking-box {
+    display: block !important;
+    background: #f8fafc !important;
+    border: 1px solid #334155 !important;
+    border-radius: 4px !important;
+    break-inside: avoid;
+  }
+
+  body[data-route="prep"]:not(.pdf-viewer-open) #aiPaperPrintSheet.print-include-solutions .ai-question-marking-title,
+  body[data-route="prep"]:not(.pdf-viewer-open) #aiPaperPrintSheet.print-include-solutions .ai-question-marking-label,
+  body[data-route="prep"]:not(.pdf-viewer-open) #aiPaperPrintSheet.print-include-solutions .ai-question-marking-text {
+    color: #000000 !important;
+  }
+}

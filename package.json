@@ -8,7 +8,8 @@
     "build": "node scripts/build_public.mjs",
     "ingest": "node scripts/ingest.mjs",
     "test:ingest": "node --test scripts/verify_ingest.mjs",
-    "check": "node --check server.js && node --check scripts/build_public.mjs && node --check scripts/ingest.mjs && node --check scripts/verify_ingest.mjs && node --check functions/_shared.js && node --check functions/_middleware.js && node --check functions/healthz.js && node --check functions/api/config.js && node --check functions/api/youtube-search.js && node --check functions/api/resolve/[fileId].js && node --check functions/api/stream/[fileId].js && node --check js/world-tree-canvas.js && node --check js/core.js && node --check js/countdown.js && node --check js/support.js && node --check js/chat.js && node --check js/home.js && node --check js/vault.js && node --check js/prep.js && node --check js/goals.js && node --check js/videos.js && node --check js/dashboard.js",
+    "test:ai-paper": "node --test scripts/verify_ai_paper.mjs",
+    "check": "node --check server.js && node --check scripts/build_public.mjs && node --check scripts/ingest.mjs && node --check scripts/verify_ingest.mjs && node --check scripts/verify_ai_paper.mjs && node --check functions/_shared.js && node --check functions/_middleware.js && node --check functions/healthz.js && node --check functions/api/config.js && node --check functions/api/ai-paper.js && node --check functions/api/youtube-search.js && node --check functions/api/resolve/[fileId].js && node --check functions/api/stream/[fileId].js && node --check js/world-tree-canvas.js && node --check js/core.js && node --check js/countdown.js && node --check js/support.js && node --check js/chat.js && node --check js/home.js && node --check js/vault.js && node --check js/prep.js && node --check js/goals.js && node --check js/videos.js && node --check js/dashboard.js",
     "sync": "python sync_library.py"
   },
   "engines": {
