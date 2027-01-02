@@ -27,6 +27,12 @@
 /prep.html
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 
+/papers
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/papers.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
 /goals
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 

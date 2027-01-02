@@ -291,11 +291,15 @@ export function buildCiscePaperPrompt({ subject, chapters, marks, difficulty }) 
     `DURATION MINUTES: ${durationMinutes}`,
     `DIFFICULTY PROFILE (${difficulty}): ${difficultyDirectives[difficulty]}`,
     '',
-    'NON-NEGOTIABLE SYLLABUS & QUALITY RULES:',
+    'NON-NEGOTIABLE SYLLABUS, NOTATION & FORMATTING RULES:',
     '1. Ask questions STRICTLY from the listed ICSE Class X chapters above. Zero CBSE-only terminology and zero Class XI/XII out-of-syllabus formulas or topics.',
     '2. Every subpart MUST include a complete, unambiguous "prompt", exact integer "marks", and a detailed "markingScheme" listing the exact CISCE answer, key value points, formula/working steps, or Java code/output as awarded by CISCE examiners.',
     '3. For MCQ subparts, include "options" as an array of 4 distinct choices formatted ["(a) ...", "(b) ...", "(c) ...", "(d) ..."]. Omit "options" (or leave undefined) on non-MCQ subparts.',
-    '4. Use clear plain-text Unicode math/chemical notation (e.g., H2SO4, x^2, θ, Ω, ->) rather than raw LaTeX backslashes.',
+    '4. CRISP UNICODE SCIENCE & MATH NOTATION (MANDATORY):',
+    '   - Always format chemical formulas, radicals, and ions using real Unicode subscripts and superscripts: e.g., H₂O, H₂SO₄, HNO₃, HCl, NH₃, NH₄⁺, H₃O⁺, OH⁻, Cu²⁺, Fe²⁺, Fe³⁺, Zn²⁺, Pb²⁺, SO₄²⁻, CO₃²⁻, NO₃⁻, X₂O₃, Al₂O₃, CH₃COOH, C₂H₅OH.',
+    '   - NEVER write raw ASCII chemical formulas or charges like "X2O3", "H2SO4", "NH4+", "Cu2+", or "SO42-".',
+    '   - Always format mathematical powers, scientific notation, physics units, angles, and reaction arrows using crisp Unicode symbols: e.g., x², x³, 10⁻³, 10⁶, cm², m³, m s⁻¹, m s⁻², °C, °, Ω, μ, π, θ, √, ≤, ≥, ≠, ±, ×, ÷, →, ⇌ (never raw LaTeX backslashes like \\frac or \\rightarrow; keep Java code identifiers valid ASCII only inside Java code snippets).',
+    '5. NO DUPLICATE MARK TOTALS: Do NOT repeat section or paper mark counts inside "generalInstructions" or "section.subtitle". Each section\'s "name" MUST be just "Section A" or "Section B", and "subtitle" MUST be pure attempt instructions such as "Attempt all questions from this Section" or "Attempt any four questions from this Section" (NEVER append "(40 Marks)" or "[40 Marks]" to "name" or "subtitle").',
     '',
     'REQUIRED CISCE PAPER STRUCTURE:',
     structureSpec,
@@ -441,11 +445,19 @@ export function validateGeneratedPaperSchema(rawPaper, context = {}) {
       return { ok: false, error: `Section ${sIdx + 1} is invalid.` };
     }
 
-    const secName = cleanControlChars(rawSec.name).slice(0, 80);
+    const secName = cleanControlChars(rawSec.name)
+      .replace(/\s*[\(\[]\s*\d+\s*marks?\s*[\)\]]\s*/gi, '')
+      .trim()
+      .slice(0, 80);
     if (!secName) {
       return { ok: false, error: `Section ${sIdx + 1} is missing name.` };
     }
-    const secSubtitle = cleanControlChars(rawSec.subtitle || 'Attempt questions as instructed').slice(0, 180);
+    const secSubtitle = cleanControlChars(rawSec.subtitle || 'Attempt questions as instructed')
+      .replace(/\s*[\(\[]\s*\d+\s*marks?\s*[\)\]]\s*/gi, ' ')
+      .replace(/\s*[-–—:]?\s*\d+\s*marks?\s*$/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 180) || 'Attempt questions as instructed';
     const secMarks = Number(rawSec.marks);
     if (!Number.isFinite(secMarks) || secMarks <= 0 || secMarks > 100) {
       return { ok: false, error: `Section "${secName}" has invalid marks.` };

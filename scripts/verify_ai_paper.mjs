@@ -33,6 +33,7 @@ import {
   GLOBAL_DAILY_LIMIT,
   COOLDOWN_SECONDS,
   buildAiPaperCacheKey,
+  buildCiscePaperPrompt,
   validateAiPaperRequest,
   validateGeneratedPaperSchema,
   resolveGeminiModelChain,
@@ -643,7 +644,7 @@ test('5. Strict Schema & Request Validation rejects malformed AI JSON cleanly be
   assert.equal(dbInsertCalled, false, 'Malformed AI JSON must never be saved into ai_generated_papers');
 });
 
-test('6. SQL Migration, XSS-Safe DOM Rendering, CSP Verbatim & Local server.js Parity', async () => {
+test('6. Dedicated /papers Separation, Unicode Notation, Print CSS, Cache-Busting & Local Parity', async () => {
   // 6a. SQL Migration invariants
   const sqlPath = path.join(ROOT_DIR, 'supabase', 'ai_paper_generator.sql');
   assert.equal(fs.existsSync(sqlPath), true, 'supabase/ai_paper_generator.sql must exist');
@@ -660,15 +661,62 @@ test('6. SQL Migration, XSS-Safe DOM Rendering, CSP Verbatim & Local server.js P
   assert.match(sql, /GRANT SELECT ON public\.ai_paper_usage TO authenticated;/i);
   assert.doesNotMatch(sql, /GRANT\s+[^;]*(INSERT|UPDATE)[^;]*ON\s+public\.ai_paper_usage\s+TO\s+authenticated/i);
 
-  // 6b. XSS-Safe DOM audit on js/prep.js AI Paper Generator block
+  // 6b. Dedicated /papers route separation + XSS-Safe DOM audit on js/papers.js
+  const papersHtml = fs.readFileSync(path.join(ROOT_DIR, 'papers.html'), 'utf8');
+  const prepHtml = fs.readFileSync(path.join(ROOT_DIR, 'prep.html'), 'utf8');
+  const papersJs = fs.readFileSync(path.join(ROOT_DIR, 'js', 'papers.js'), 'utf8');
   const prepJs = fs.readFileSync(path.join(ROOT_DIR, 'js', 'prep.js'), 'utf8');
-  const aiStudioStart = prepJs.indexOf('CISCE AI PAPER GENERATOR STUDIO');
-  assert.ok(aiStudioStart > 0, 'AI Paper Generator Studio section should exist in js/prep.js');
-  const aiStudioSlice = prepJs.slice(aiStudioStart);
-  assert.doesNotMatch(aiStudioSlice, /\.innerHTML\s*=/, 'AI Paper Studio must never assign innerHTML');
-  assert.doesNotMatch(aiStudioSlice, /insertAdjacentHTML/, 'AI Paper Studio must never use insertAdjacentHTML');
 
-  // 6c. CSP invariance check across functions/_middleware.js and server.js
+  assert.ok(papersHtml.includes('id="aiPaperSheet"'), 'papers.html must render #aiPaperSheet');
+  assert.ok(papersHtml.includes('class="prep-switcher'), 'papers.html must include 2-tab switcher');
+  assert.ok(prepHtml.includes('class="prep-switcher'), 'prep.html must include 2-tab switcher');
+  assert.equal(prepHtml.includes('id="ciscePaperStudioSection"'), false, 'prep.html must stay clean without embedded studio');
+  assert.equal(prepJs.includes('requestAiPaperGeneration'), false, 'js/prep.js must stay clean without AI paper generator logic');
+
+  assert.doesNotMatch(papersJs, /\.innerHTML\s*=/, 'js/papers.js must never assign innerHTML');
+  assert.doesNotMatch(papersJs, /insertAdjacentHTML/, 'js/papers.js must never use insertAdjacentHTML');
+  assert.ok(papersJs.includes("classList.add('is-printing-paper')"), 'js/papers.js must toggle is-printing-paper during print');
+
+  // 6c. Unicode Science/Math notation prompt & section mark deduplication
+  const samplePrompt = buildCiscePaperPrompt({
+    subject: 'Chemistry',
+    chapters: ['Electrolysis', 'Study of Compounds: Ammonia'],
+    marks: 80,
+    difficulty: 'board'
+  });
+  assert.ok(samplePrompt.includes('H₂SO₄') && samplePrompt.includes('NH₄⁺') && samplePrompt.includes('Cu²⁺') && samplePrompt.includes('SO₄²⁻'));
+  assert.ok(samplePrompt.includes('X₂O₃') && samplePrompt.includes('x²') && samplePrompt.includes('10⁻³'));
+
+  const dupSectionCheck = validateGeneratedPaperSchema(
+    makeValidSamplePaper({
+      sections: [
+        {
+          name: 'Section A (20 Marks)',
+          subtitle: 'Attempt all questions from this Section (20 Marks)',
+          marks: 20,
+          questions: makeValidSamplePaper().sections[0].questions
+        }
+      ]
+    })
+  );
+  assert.equal(dupSectionCheck.ok, true);
+  assert.equal(dupSectionCheck.paper.sections[0].name, 'Section A');
+  assert.equal(dupSectionCheck.paper.sections[0].subtitle, 'Attempt all questions from this Section');
+
+  // 6d. Print & 2-column CSS audit + Built public/ cache-busting check
+  const appCss = fs.readFileSync(path.join(ROOT_DIR, 'css', 'app.css'), 'utf8');
+  assert.match(appCss, /@page\s*\{\s*size:\s*A4;/);
+  assert.match(appCss, /body\.is-printing-paper/);
+  assert.match(appCss, /\.paper-subpart-top\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
+
+  const builtPapersPath = path.join(ROOT_DIR, 'public', 'papers.html');
+  if (fs.existsSync(builtPapersPath)) {
+    const builtPapersHtml = fs.readFileSync(builtPapersPath, 'utf8');
+    assert.match(builtPapersHtml, /\/css\/app\.css\?v=[0-9a-f]{10}/, 'Built HTML must include content-hashed app.css query token');
+    assert.match(builtPapersHtml, /\/js\/papers\.js\?v=[0-9a-f]{10}/, 'Built HTML must include content-hashed papers.js query token');
+  }
+
+  // 6e. CSP invariance check across functions/_middleware.js and server.js
   const middlewareSrc = fs.readFileSync(path.join(ROOT_DIR, 'functions', '_middleware.js'), 'utf8');
   const serverSrc = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
   assert.ok(middlewareSrc.includes('https://static.cloudflareinsights.com'));
@@ -676,12 +724,18 @@ test('6. SQL Migration, XSS-Safe DOM Rendering, CSP Verbatim & Local server.js P
   assert.ok(serverSrc.includes('https://static.cloudflareinsights.com'));
   assert.ok(serverSrc.includes('https://cloudflareinsights.com'));
 
-  // 6d. Local server.js /api/ai-paper parity smoke check on ephemeral port
+  // 6f. Local server.js /papers & /api/ai-paper parity smoke check on ephemeral port
   const { server } = require('../server.js');
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     const addr = server.address();
     const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const papersPageRes = await fetch(`${baseUrl}/papers`, { method: 'GET' });
+    assert.equal(papersPageRes.status, 200);
+    const papersPageBody = await papersPageRes.text();
+    assert.ok(papersPageBody.includes('id="aiPaperSheet"'));
+
     const unauthRes = await fetch(`${baseUrl}/api/ai-paper`, { method: 'GET' });
     assert.equal(unauthRes.status, 401);
     const unauthJson = await unauthRes.json();

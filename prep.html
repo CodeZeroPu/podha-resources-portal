@@ -30,15 +30,15 @@
   </script>
 
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/app.css?v=20270102b">
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-  <script src="/js/world-tree-canvas.js" defer></script>
-  <script src="/js/core.js" defer></script>
-  <script src="/js/countdown.js" defer></script>
-  <script src="/js/support.js" defer></script>
-  <script src="/js/chat.js" defer></script>
-  <script src="/js/prep.js" defer></script>
+  <script src="/js/world-tree-canvas.js?v=20270102b" defer></script>
+  <script src="/js/core.js?v=20270102b" defer></script>
+  <script src="/js/countdown.js?v=20270102b" defer></script>
+  <script src="/js/support.js?v=20270102b" defer></script>
+  <script src="/js/chat.js?v=20270102b" defer></script>
+  <script src="/js/prep.js?v=20270102b" defer></script>
 </head>
 <body data-route="prep" class="min-h-screen flex flex-col text-[#f4f5f4] antialiased">
 
@@ -61,6 +61,7 @@
         <a href="/" data-nav-route="home" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Home</a>
         <a href="/vault" data-nav-route="vault" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">PDF Vault</a>
         <a href="/prep" data-nav-route="prep" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Prep Tracker</a>
+        <a href="/papers" data-nav-route="papers" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">AI Papers</a>
         <a href="/goals" data-nav-route="goals" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Daily Goals</a>
         <a href="/videos" data-nav-route="videos" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Videos</a>
         <a href="/dashboard" data-nav-route="dashboard" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Dashboard</a>
@@ -114,13 +115,28 @@
   </header>
 
   <div id="appWorkspaceShell" class="flex-1 flex flex-col md:flex-row min-w-0 max-w-[1380px] w-full mx-auto">
-    <main class="flex-1 min-w-0 px-3.5 sm:px-6 pt-5 md:pt-7 lg-main-mobile-pad space-y-5">
+    <main class="flex-1 min-w-0 px-3.5 sm:px-6 pt-4 md:pt-6 lg-main-mobile-pad space-y-5">
+
+      <!-- 2-Tab Segmented Top Switcher (Prep Tracker | AI Papers) -->
+      <div class="prep-switcher flex flex-wrap items-center justify-between gap-2.5">
+        <div class="inline-flex items-center p-1 rounded-full lg-surface-bar" role="tablist" aria-label="Prep and Practice Tools">
+          <a href="/prep" role="tab" aria-selected="true" aria-current="page" class="px-4 py-1.5 rounded-full text-xs font-semibold lg-pill-active lg-spring">
+            Prep Tracker
+          </a>
+          <a id="prepTopAiPapersTab" href="/papers" role="tab" aria-selected="false" class="px-4 py-1.5 rounded-full text-xs font-semibold text-[#a1a7a5] hover:text-[#f4f5f4] lg-spring">
+            AI Papers
+          </a>
+        </div>
+        <a id="prepQuickAiPapersLink" href="/papers" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2dd4bf] hover:text-[#5eead4] transition">
+          <span>Open AI Test Paper Generator &rarr;</span>
+        </a>
+      </div>
 
       <!-- Compact ICSE 2027 Board Exam Countdown Strip -->
-      <section data-countdown-mount="strip" aria-label="ICSE 2027 Exam Countdown" class="prep-screen-only"></section>
+      <section data-countdown-mount="strip" aria-label="ICSE 2027 Exam Countdown"></section>
 
       <!-- Obsidian Hero Summary Slab -->
-      <section class="prep-screen-only lg-surface-dark rounded-[26px] p-5 sm:p-6 text-[#f4f5f4] space-y-5">
+      <section class="lg-surface-dark rounded-[26px] p-5 sm:p-6 text-[#f4f5f4] space-y-5">
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div class="space-y-1">
             <div class="flex flex-wrap items-center gap-2.5">
@@ -131,8 +147,8 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <a href="#ciscePaperStudioSection" class="px-3.5 min-h-[38px] rounded-xl btn-ink-primary text-xs font-semibold inline-flex items-center gap-1.5 lg-spring">
-              <span>AI Paper Generator</span>
+            <a id="prepHeroAiPaperBtn" href="/papers" class="px-3.5 min-h-[38px] rounded-xl btn-ink-primary text-xs font-semibold inline-flex items-center gap-1.5 lg-spring">
+              <span>Open AI Test Paper Generator &rarr;</span>
             </a>
             <button type="button" id="prepOverviewToggleBtn" class="px-3.5 min-h-[38px] rounded-xl btn-ink-secondary text-xs font-semibold lg-spring">
               All Subjects Overview
@@ -206,7 +222,7 @@
       </section>
 
       <!-- Expandable CISCE Best-of-5 Predictor Panel -->
-      <section id="bestOf5BreakdownPanel" class="prep-screen-only hidden lg-surface-card rounded-[24px] p-5 space-y-4">
+      <section id="bestOf5BreakdownPanel" class="hidden lg-surface-card rounded-[24px] p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-base font-bold text-[#f4f5f4]">CISCE Best-of-5 Predicted Score: <span id="bestOf5PanelTotalPct" class="font-mono tabular-nums text-[#2dd4bf]">--%</span></h2>
@@ -243,170 +259,22 @@
         </div>
       </section>
 
-      <!-- CISCE AI Paper Generator Studio (Signed-In Exclusive Execution + A4 Print Sheet) -->
-      <section id="ciscePaperStudioSection" aria-labelledby="aiPaperStudioHeading" class="lg-surface-dark rounded-[26px] p-5 sm:p-6 space-y-5">
-        <div class="ai-no-print space-y-5">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="space-y-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="px-2.5 py-0.5 rounded-full bg-[#14b8a6]/15 border border-[#14b8a6]/35 text-[10px] font-mono font-bold uppercase tracking-wider text-[#2dd4bf]">CISCE 2026-27</span>
-                <span class="px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-[10px] font-mono uppercase tracking-wider text-[#a1a7a5]">Members Studio</span>
-              </div>
-              <h2 id="aiPaperStudioHeading" class="text-lg sm:text-xl font-bold text-[#f4f5f4] tracking-tight">CISCE Auto Test Paper Generator</h2>
-              <p class="text-xs sm:text-sm text-[#a1a7a5]">Build chapter-scoped Class X practice papers with authentic Section A/B structure, examiner marking schemes, and print-ready A4 PDF export.</p>
-            </div>
-            <button type="button" id="aiPaperCollapseConfigBtn" aria-expanded="true" class="px-3 min-h-[34px] rounded-xl btn-ink-secondary text-xs font-semibold lg-spring">
-              Collapse Studio
-            </button>
+      <!-- Compact AI Test Paper Generator Callout Banner -->
+      <section class="lg-surface-card rounded-[22px] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-0.5 min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-full bg-[#14b8a6]/15 border border-[#14b8a6]/35 text-[10px] font-mono font-bold uppercase tracking-wider text-[#2dd4bf]">CISCE Exam Studio</span>
+            <span class="text-xs font-bold text-[#f4f5f4] truncate">Ready to test your selected chapters?</span>
           </div>
-
-          <div id="aiPaperConfiguratorBody" class="space-y-4">
-            <!-- Row 1: Subject Picker + Pattern & Difficulty -->
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
-              <div class="lg:col-span-4 space-y-1.5">
-                <label for="aiPaperSubjectSelect" class="block text-[11px] font-mono uppercase tracking-wider text-[#a1a7a5]">1. ICSE Subject</label>
-                <select id="aiPaperSubjectSelect" class="w-full px-3.5 min-h-[42px] rounded-xl obs-input text-sm font-semibold"></select>
-              </div>
-
-              <div class="lg:col-span-5 space-y-1.5">
-                <span class="block text-[11px] font-mono uppercase tracking-wider text-[#a1a7a5]">2. Paper Pattern</span>
-                <div id="aiPaperMarksGroup" class="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Paper Marks Pattern">
-                  <button type="button" data-ai-marks="20" class="ai-pattern-pill lg-spring rounded-xl px-2.5 py-2 text-left obs-chip">
-                    <span class="block text-xs font-bold text-[#f4f5f4] tabular-nums">20 Marks</span>
-                    <span class="block text-[10px] text-[#a1a7a5]">Quick Drill &middot; 45m</span>
-                  </button>
-                  <button type="button" data-ai-marks="40" class="ai-pattern-pill lg-spring rounded-xl px-2.5 py-2 text-left lg-pill-active">
-                    <span class="block text-xs font-bold tabular-nums">40 Marks</span>
-                    <span class="block text-[10px] opacity-80">Half Paper &middot; 75m</span>
-                  </button>
-                  <button type="button" id="aiPaperMarks80Btn" data-ai-marks="80" class="ai-pattern-pill lg-spring rounded-xl px-2.5 py-2 text-left obs-chip">
-                    <span class="block text-xs font-bold text-[#f4f5f4] tabular-nums">80 Marks</span>
-                    <span id="aiPaperMarks80Sub" class="block text-[10px] text-[#a1a7a5]">Full ICSE Board</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="lg:col-span-3 space-y-1.5">
-                <span class="block text-[11px] font-mono uppercase tracking-wider text-[#a1a7a5]">3. Difficulty</span>
-                <div id="aiPaperDifficultyGroup" class="flex flex-wrap lg:flex-col xl:flex-row gap-1.5" role="radiogroup" aria-label="Paper Difficulty">
-                  <button type="button" data-ai-difficulty="board" class="ai-diff-pill lg-spring flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl lg-pill-active text-[11px] font-semibold whitespace-nowrap">Board Level</button>
-                  <button type="button" data-ai-difficulty="competency" class="ai-diff-pill lg-spring flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl obs-chip text-[11px] font-semibold whitespace-nowrap">Competency / Analytical</button>
-                  <button type="button" data-ai-difficulty="tough_prelim" class="ai-diff-pill lg-spring flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl obs-chip text-[11px] font-semibold whitespace-nowrap">Tough Prelim</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Row 2: Multi-Select Chapter Chips -->
-            <div class="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 sm:p-4 space-y-3">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="text-[11px] font-mono uppercase tracking-wider text-[#a1a7a5]">4. Chapter Scope</span>
-                  <span id="aiPaperChapterCountBadge" class="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 font-mono tabular-nums text-[11px] text-[#f4f5f4]">0 / 15 selected</span>
-                </div>
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <button type="button" id="aiPaperSelectWeakBtn" class="px-2.5 min-h-[30px] rounded-lg btn-ink-secondary text-[11px] font-semibold lg-spring">Pick Weak / Doubtful</button>
-                  <button type="button" id="aiPaperSelectAllBtn" class="px-2.5 min-h-[30px] rounded-lg btn-ink-secondary text-[11px] font-semibold lg-spring">Select All</button>
-                  <button type="button" id="aiPaperClearChaptersBtn" class="px-2.5 min-h-[30px] rounded-lg btn-ink-secondary text-[11px] font-semibold lg-spring">Clear</button>
-                </div>
-              </div>
-              <div id="aiPaperChapterChips" class="flex flex-wrap gap-1.5 max-h-[190px] overflow-y-auto pr-1 custom-scrollbar" role="group" aria-label="Select Chapters for Test Paper"></div>
-            </div>
-
-            <!-- Row 3A: Signed-Out Obsidian Lock Gate -->
-            <div id="aiPaperLockGate" class="rounded-2xl bg-[#090b0d] border border-white/15 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div class="flex items-start gap-3 min-w-0">
-                <div class="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/15 flex items-center justify-center shrink-0 mt-0.5">
-                  <svg class="w-4 h-4 text-[#2dd4bf]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
-                  </svg>
-                </div>
-                <div class="space-y-1 min-w-0">
-                  <h3 class="text-sm font-bold text-[#f4f5f4]">Exclusive for Signed-In PoDha Members</h3>
-                  <p class="text-xs text-[#a1a7a5]">Exclusive for Signed-In PoDha Members &mdash; Sign in free to generate custom CISCE papers, reveal marking schemes &amp; export PDFs.</p>
-                </div>
-              </div>
-              <button type="button" id="aiPaperSignInGateBtn" class="px-4 min-h-[42px] rounded-xl btn-ink-primary text-xs font-semibold shrink-0 lg-spring">
-                Sign in free with Google
-              </button>
-            </div>
-
-            <!-- Row 3B: Signed-In Generator Action Bar & Quota -->
-            <div id="aiPaperSignedInControls" class="hidden space-y-3">
-              <div class="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div class="space-y-1 min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span id="aiPaperQuotaPill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#14b8a6]/12 border border-[#14b8a6]/30 font-mono tabular-nums text-xs font-semibold text-[#2dd4bf]">
-                      3/3 fresh papers left today &bull; 1 full 80-mark left
-                    </span>
-                    <span id="aiPaperCooldownPill" class="hidden px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/30 font-mono tabular-nums text-[11px] font-semibold text-amber-300"></span>
-                  </div>
-                  <p id="aiPaperQuotaHint" class="text-[11px] text-[#a1a7a5]">Matching cached topic sets open free with zero quota cost. Resets daily at midnight IST.</p>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2 shrink-0">
-                  <button type="button" id="aiPaperRecentToggleBtn" aria-expanded="false" class="px-3.5 min-h-[42px] rounded-xl btn-ink-secondary text-xs font-semibold tabular-nums lg-spring">
-                    My Recent Papers (0)
-                  </button>
-                  <button type="button" id="aiPaperFreshBtn" class="px-3.5 min-h-[42px] rounded-xl btn-ink-secondary text-xs font-semibold lg-spring" title="Force a brand-new AI-generated variant (uses 1 daily fresh slot)">
-                    Fresh Variant
-                  </button>
-                  <button type="button" id="aiPaperGenerateBtn" class="px-4 min-h-[42px] rounded-xl btn-ink-primary text-xs font-semibold lg-spring">
-                    Generate Paper
-                  </button>
-                </div>
-              </div>
-
-              <!-- Collapsible Recent Papers Drawer -->
-              <div id="aiPaperRecentDrawer" class="hidden rounded-2xl bg-[#090b0d] border border-white/10 p-3.5 space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-mono uppercase tracking-wider text-[#a1a7a5]">My Recent Generated Papers</span>
-                  <button type="button" id="aiPaperCloseRecentBtn" class="text-xs text-[#a1a7a5] hover:text-[#f4f5f4] font-semibold">Close</button>
-                </div>
-                <div id="aiPaperRecentList" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
-              </div>
-            </div>
-
-            <!-- Loading & Error States -->
-            <div id="aiPaperLoadingBox" class="hidden rounded-2xl bg-white/[0.04] border border-white/15 p-4 flex items-center gap-3" role="status" aria-live="polite">
-              <span class="ai-spinner shrink-0" aria-hidden="true"></span>
-              <div class="min-w-0">
-                <div id="aiPaperLoadingTitle" class="text-xs sm:text-sm font-semibold text-[#f4f5f4]">Setting CISCE Class X examination paper...</div>
-                <div class="text-[11px] text-[#a1a7a5]">Structuring Section A &amp; Section B subparts with step-by-step CISCE marking schemes (typically 6&ndash;15 seconds).</div>
-              </div>
-            </div>
-
-            <div id="aiPaperErrorBox" class="hidden rounded-2xl bg-rose-500/12 border border-rose-400/30 px-4 py-3 text-xs text-rose-200 font-medium" role="alert"></div>
-          </div>
+          <p class="text-xs text-[#a1a7a5]">Generate 20, 40, or 80-mark CISCE practice papers from your Doubtful &amp; Revision chapters with examiner marking schemes.</p>
         </div>
-
-        <!-- Generated Paper Toolbar + Print-Ready CISCE Exam Sheet -->
-        <div id="aiPaperResultSection" class="hidden space-y-4 pt-2 border-t border-white/10">
-          <div class="ai-no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white/[0.04] border border-white/10 p-3.5">
-            <div class="flex flex-wrap items-center gap-2">
-              <span id="aiPaperSourceBadge" class="px-2.5 py-1 rounded-full bg-[#14b8a6]/15 border border-[#14b8a6]/35 text-[11px] font-mono font-semibold text-[#2dd4bf]">CISCE Paper Ready</span>
-              <button type="button" id="aiPaperToggleAllSolutionsBtn" class="px-3 min-h-[36px] rounded-xl btn-ink-secondary text-xs font-semibold lg-spring">
-                Show All Solutions
-              </button>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-3">
-              <label class="inline-flex items-center gap-2 text-xs font-medium text-[#d5dad8] cursor-pointer select-none">
-                <input id="aiPaperIncludeMarkingCheckbox" type="checkbox" class="w-4 h-4 rounded accent-[#14b8a6]">
-                <span>Include Marking Scheme in PDF</span>
-              </label>
-              <button type="button" id="aiPaperPrintBtn" class="px-4 min-h-[38px] rounded-xl btn-ink-primary text-xs font-semibold inline-flex items-center gap-1.5 lg-spring">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
-                <span>Print / Save as PDF</span>
-              </button>
-            </div>
-          </div>
-
-          <article id="aiPaperPrintSheet" class="ai-exam-sheet rounded-2xl p-5 sm:p-8"></article>
-        </div>
+        <a id="prepBannerAiPapersBtn" href="/papers" class="px-3.5 min-h-[38px] rounded-xl btn-ink-secondary text-xs font-semibold inline-flex items-center justify-center shrink-0 lg-spring">
+          Open AI Test Paper Generator &rarr;
+        </a>
       </section>
 
       <!-- Subject Tabs + Status Filters + Chapter Search -->
-      <section class="prep-screen-only lg-surface-card rounded-[22px] p-4 space-y-3">
+      <section class="lg-surface-card rounded-[22px] p-4 space-y-3">
         <div id="prepSubjectTabs" class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar" role="tablist" aria-label="ICSE Subjects"></div>
 
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
@@ -423,14 +291,15 @@
         </div>
       </section>
 
-      <section id="prepAllSubjectsOverviewGrid" class="prep-screen-only hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></section>
-      <section id="prepChaptersContainer" class="prep-screen-only space-y-5"></section>
+      <section id="prepAllSubjectsOverviewGrid" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></section>
+      <section id="prepChaptersContainer" class="space-y-5"></section>
 
-      <footer class="prep-screen-only pt-4 pb-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6d7572]">
+      <footer class="pt-4 pb-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6d7572]">
         <span class="font-mono text-[#a1a7a5]">PoDha ICSE &middot; Prep Tracker</span>
         <div class="flex flex-wrap items-center gap-4">
           <a href="/" class="hover:text-[#f4f5f4]">Home</a>
           <a href="/vault" class="hover:text-[#f4f5f4]">PDF Vault</a>
+          <a href="/papers" class="hover:text-[#f4f5f4]">AI Papers</a>
           <a href="/goals" class="hover:text-[#f4f5f4]">Daily Goals</a>
           <a href="/dashboard" class="hover:text-[#f4f5f4]">Dashboard</a>
           <button type="button" data-open-support class="hover:text-[#f4f5f4] transition">Support PoDha</button>

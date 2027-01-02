@@ -1447,6 +1447,8 @@ const server = http.createServer((req, res) => {
     '/vault.html': '/vault.html',
     '/prep': '/prep.html',
     '/prep.html': '/prep.html',
+    '/papers': '/papers.html',
+    '/papers.html': '/papers.html',
     '/goals': '/goals.html',
     '/goals.html': '/goals.html',
     '/videos': '/videos.html',

@@ -1768,8 +1768,9 @@
       else el.removeAttribute('aria-current');
     });
 
+    const mobileTargetRoute = activeRoute === 'papers' ? 'prep' : activeRoute;
     document.querySelectorAll('[data-mobile-nav]').forEach(el => {
-      const isActive = el.getAttribute('data-mobile-nav') === activeRoute;
+      const isActive = el.getAttribute('data-mobile-nav') === mobileTargetRoute;
       el.classList.toggle('lg-pill-active', isActive);
       el.classList.toggle('font-semibold', isActive);
       el.classList.toggle('text-[#a1a7a5]', !isActive);

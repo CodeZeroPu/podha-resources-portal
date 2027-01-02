@@ -12,6 +12,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -24,6 +25,7 @@ const HTML_PAGES = [
   'index.html',
   'vault.html',
   'prep.html',
+  'papers.html',
   'goals.html',
   'videos.html',
   'dashboard.html',
@@ -68,6 +70,12 @@ const HEADERS_CONTENT = `# Cloudflare Pages Edge Caching & Security Headers for 
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 
 /prep.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/papers
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/papers.html
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 
 /goals
@@ -199,13 +207,39 @@ function copyDirectoryClean(srcDir, destDir) {
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-// Sync all 7 HTML pages into public/
+// Compute deterministic content-hash cache-busting tokens for /css/* and /js/*
+const assetVersionMap = new Map();
+for (const bustDir of ['css', 'js']) {
+  const fullBustDir = path.join(ROOT_DIR, bustDir);
+  if (!fs.existsSync(fullBustDir)) continue;
+  for (const entry of fs.readdirSync(fullBustDir, { withFileTypes: true })) {
+    if (!entry.isFile() || entry.name.startsWith('.')) continue;
+    const buf = fs.readFileSync(path.join(fullBustDir, entry.name));
+    const hash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 10);
+    assetVersionMap.set(`/${bustDir}/${entry.name}`, hash);
+  }
+}
+
+function applyAssetCacheBusting(htmlContent) {
+  return htmlContent.replace(
+    /(["'])(\/(?:css|js)\/[A-Za-z0-9._-]+)(?:\?v=[A-Za-z0-9._-]+)?\1/g,
+    (fullMatch, quote, assetPath) => {
+      const hash = assetVersionMap.get(assetPath);
+      if (!hash) return fullMatch;
+      return `${quote}${assetPath}?v=${hash}${quote}`;
+    }
+  );
+}
+
+// Sync all HTML pages into public/ with content-hashed CSS/JS URLs
 for (const htmlFile of HTML_PAGES) {
   const src = path.join(ROOT_DIR, htmlFile);
   if (!fs.existsSync(src)) {
     throw new Error(`[build_public] Missing required HTML page: ${htmlFile}`);
   }
-  fs.copyFileSync(src, path.join(PUBLIC_DIR, htmlFile));
+  const rawHtml = fs.readFileSync(src, 'utf8');
+  const bustedHtml = applyAssetCacheBusting(rawHtml);
+  fs.writeFileSync(path.join(PUBLIC_DIR, htmlFile), bustedHtml, 'utf8');
 }
 
 // Validate & sync robots.txt and sitemap.xml into public/
