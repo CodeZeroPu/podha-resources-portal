@@ -99,16 +99,44 @@ CREATE INDEX IF NOT EXISTS idx_billing_orders_status_created
   ON public.billing_orders (status, created_at DESC);
 
 -- ----------------------------------------------------------------------------
--- B5. SHORT-LIVED SINGLE-USE PAID CREDIT DEDUCTION TOKENS (FOR SAFE REFUNDS)
+-- B5. SHORT-LIVED SINGLE-USE CREDIT & FREE-SLOT DEDUCTION TOKENS (SAFE REFUNDS)
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.ai_credit_deductions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  kind text NOT NULL CHECK (kind IN ('paper', 'eval')),
+  kind text NOT NULL CHECK (kind IN ('paper', 'eval', 'eval_free')),
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'finalized', 'refunded')),
+  usage_date date DEFAULT (now() AT TIME ZONE 'Asia/Kolkata')::date,
   expires_at timestamptz NOT NULL DEFAULT (now() + interval '5 minutes'),
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Idempotent upgrade for already-migrated databases (adds usage_date & expands kind CHECK to include 'eval_free')
+ALTER TABLE public.ai_credit_deductions
+  ADD COLUMN IF NOT EXISTS usage_date date DEFAULT (now() AT TIME ZONE 'Asia/Kolkata')::date;
+
+DO $$
+DECLARE
+  v_con record;
+BEGIN
+  FOR v_con IN
+    SELECT c.conname
+    FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = 'public'
+      AND t.relname = 'ai_credit_deductions'
+      AND c.contype = 'c'
+      AND pg_get_constraintdef(c.oid) ILIKE '%kind%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.ai_credit_deductions DROP CONSTRAINT IF EXISTS %I', v_con.conname);
+  END LOOP;
+
+  ALTER TABLE public.ai_credit_deductions
+    ADD CONSTRAINT ai_credit_deductions_kind_check
+    CHECK (kind IN ('paper', 'eval', 'eval_free'));
+END;
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_ai_credit_deductions_user_created
   ON public.ai_credit_deductions (user_id, created_at DESC);
@@ -371,6 +399,10 @@ BEGIN
 
     v_global_used := v_global_used + 1;
 
+    INSERT INTO public.ai_credit_deductions (user_id, kind, status, usage_date, expires_at)
+    VALUES (v_uid, 'eval_free', 'pending', v_today, v_now + interval '5 minutes')
+    RETURNING id INTO v_deduction_id;
+
     RETURN jsonb_build_object(
       'allowed', true,
       'source', 'free',
@@ -385,7 +417,7 @@ BEGIN
       'retryAfterSeconds', 0,
       'evalCredits', v_eval_credits,
       'paperCredits', v_paper_credits,
-      'deductionId', NULL,
+      'deductionId', v_deduction_id,
       'usageDate', v_today::text
     );
   END IF;
@@ -403,8 +435,8 @@ BEGIN
     WHERE user_id = v_uid
       AND usage_date = v_today;
 
-    INSERT INTO public.ai_credit_deductions (user_id, kind, status, expires_at)
-    VALUES (v_uid, 'eval', 'pending', v_now + interval '5 minutes')
+    INSERT INTO public.ai_credit_deductions (user_id, kind, status, usage_date, expires_at)
+    VALUES (v_uid, 'eval', 'pending', v_today, v_now + interval '5 minutes')
     RETURNING id INTO v_deduction_id;
 
     RETURN jsonb_build_object(
@@ -552,7 +584,7 @@ BEGIN
 END;
 $$;
 
--- 4. Single-use TTL-bound paid credit refund & finalization helpers (cannot mint extra credits)
+-- 4. Single-use TTL-bound paid credit & free daily slot refund / finalization helpers
 CREATE OR REPLACE FUNCTION public.refund_ai_credit(
   p_deduction_id uuid
 )
@@ -566,8 +598,10 @@ DECLARE
   v_uid uuid := auth.uid();
   v_now timestamptz := now();
   v_ded public.ai_credit_deductions%ROWTYPE;
+  v_target_date date;
   v_paper_credits integer := 0;
   v_eval_credits integer := 0;
+  v_free_used integer := 0;
 BEGIN
   IF v_uid IS NULL OR p_deduction_id IS NULL THEN
     RETURN jsonb_build_object('refunded', false, 'reason', 'invalid_request');
@@ -592,23 +626,45 @@ BEGIN
   SET status = 'refunded'
   WHERE id = p_deduction_id;
 
+  v_target_date := COALESCE(v_ded.usage_date, (v_ded.created_at AT TIME ZONE 'Asia/Kolkata')::date);
+
   IF v_ded.kind = 'paper' THEN
     UPDATE public.user_ai_credits
     SET paper_credits = paper_credits + 1,
         updated_at = v_now
     WHERE user_id = v_uid
     RETURNING paper_credits, eval_credits INTO v_paper_credits, v_eval_credits;
-  ELSE
+  ELSIF v_ded.kind = 'eval' THEN
     UPDATE public.user_ai_credits
     SET eval_credits = eval_credits + 1,
         updated_at = v_now
     WHERE user_id = v_uid
     RETURNING paper_credits, eval_credits INTO v_paper_credits, v_eval_credits;
+
+    UPDATE public.ai_eval_usage
+    SET last_evaluated_at = NULL
+    WHERE user_id = v_uid
+      AND usage_date = v_target_date;
+  ELSIF v_ded.kind = 'eval_free' THEN
+    UPDATE public.ai_eval_usage
+    SET eval_count = GREATEST(0, eval_count - 1),
+        last_evaluated_at = NULL
+    WHERE user_id = v_uid
+      AND usage_date = v_target_date
+    RETURNING eval_count INTO v_free_used;
+
+    SELECT
+      COALESCE(c.paper_credits, 0),
+      COALESCE(c.eval_credits, 0)
+    INTO v_paper_credits, v_eval_credits
+    FROM public.user_ai_credits c
+    WHERE c.user_id = v_uid;
   END IF;
 
   RETURN jsonb_build_object(
     'refunded', true,
     'kind', v_ded.kind,
+    'freeUsed', COALESCE(v_free_used, 0),
     'paperCredits', COALESCE(v_paper_credits, 0),
     'evalCredits', COALESCE(v_eval_credits, 0)
   );

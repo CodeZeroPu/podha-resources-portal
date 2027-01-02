@@ -1,24 +1,41 @@
 /**
  * PoDha ICSE — Dedicated CISCE AI Answer Script Evaluator & Test Analytics (js/evaluate.js)
  *
- * Security, Accuracy, Speed & Mobile Guarantees:
+ * Security, Completeness, Accuracy, Speed & Mobile Guarantees:
  *  - 100% XSS-safe DOM & inline SVG rendering (createElement / createElementNS + textContent ONLY; ZERO innerHTML)
- *  - EXIF-aware image decoding (createImageBitmap imageOrientation: 'from-image' + Image fallback)
- *  - Crisp <= 1500px JPEG compression @ 0.80 (adaptive step-down to 0.68 above 4.0 MB) + per-page ↻ Rotate 90° control
- *  - Honest Partial-Script score display, mutually exclusive question filter chips, and null-safe SVG trend lines
- *  - Zero raw photo storage: compressed images exist in memory only during POST /api/ai-evaluate
+ *  - Full 80-mark paper caps: up to 10 Question Paper images, 8 Answer Key images, and 16 Answer Script images
+ *  - Hybrid Digital + Diagram PDF extraction (extracts text AND renders embedded-diagram pages via getOperatorList + text cues)
+ *  - Zero Silent Truncation: explicit amber warning banners whenever any PDF/photo batch exceeds its page cap
+ *  - Smart adaptive JPEG compression targeting <= 6.5 MB combined base64 (safely under 7.5 MB server limit):
+ *      * Reference (QP / Key): 1150px @ 0.72 (steps down to 0.58 when > 6 pages or nearing cap)
+ *      * Answer Script: 1450px @ 0.78 (steps down to 0.62 when nearing 6.0 MB)
+ *  - Subject Auto-Detect ("auto") + filename subject hint + "Scan Coverage — X / Y Pages Read" receipt + inline "Read:" preview
+ *  - Unmistakable inline error card above submit button with explicit free/paid refund confirmation & preserved thumbnails
  */
 (function () {
   'use strict';
 
   const PDFJS_WORKER_SRC = '/vendor/pdfjs/pdf.worker.min.js';
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const MAX_SCRIPT_PAGES = 12;
-  const MAX_REF_PAGES = 4;
-  const TARGET_MAX_EDGE = 1500;
-  const PRIMARY_JPEG_QUALITY = 0.80;
-  const ADAPTIVE_JPEG_QUALITY = 0.68;
-  const ADAPTIVE_BASE64_THRESHOLD = Math.floor(4.0 * 1024 * 1024);
+
+  const MAX_QP_PAGES = 10;
+  const MAX_KEY_PAGES = 8;
+  const MAX_SCRIPT_PAGES = 16;
+  const MAX_HYBRID_DIAGRAM_PAGES = 6;
+
+  const REF_MAX_EDGE = 1150;
+  const REF_PRIMARY_QUALITY = 0.72;
+  const REF_STEPDOWN_QUALITY = 0.58;
+
+  const SCRIPT_MAX_EDGE = 1450;
+  const SCRIPT_PRIMARY_QUALITY = 0.78;
+  const SCRIPT_STEPDOWN_QUALITY = 0.62;
+
+  const REF_STEPDOWN_BASE64_THRESHOLD = Math.floor(5.2 * 1024 * 1024);
+  const SCRIPT_STEPDOWN_BASE64_THRESHOLD = Math.floor(6.0 * 1024 * 1024);
+  const TARGET_COMBINED_BASE64_BUDGET = Math.floor(6.5 * 1024 * 1024);
+
+  const DIAGRAM_TEXT_CUE_RE = /\b(?:diagram|figure|fig\.|labelled|labeled|study the|shown below|schematic)\b/i;
 
   const MISTAKE_LABELS = {
     conceptual_gap: 'Conceptual Gap',
@@ -30,19 +47,28 @@
     none: 'Full Marks'
   };
 
-  let evalSubjectId = 'physics';
+  let evalSubjectId = 'auto';
+  let userManuallyPickedUploadSubject = false;
+  let qpDetectedSubjectHint = '';
+
   let qpMode = 'podha'; // 'podha' | 'upload'
   let podhaRecentPapers = [];
   let selectedPodhaPaperId = '';
 
   let uploadedQpFileName = '';
   let uploadedQpText = '';
-  let uploadedQpPages = []; // [{ id, mimeType, data, previewUrl, canvas, recompressed }]
-  let uploadedKeyText = '';
-  let uploadedKeyPages = []; // [{ id, mimeType, data, previewUrl, canvas, recompressed }]
+  let uploadedQpTextPageCount = 0;
+  let uploadedQpPages = []; // [{ id, kind, sourcePageNumber, mimeType, data, previewUrl, canvas, recompressed }]
+  let qpTruncationMsg = '';
 
-  // [{ id, mimeType, data, previewUrl, canvas, recompressed }]
+  let uploadedKeyText = '';
+  let uploadedKeyTextPageCount = 0;
+  let uploadedKeyPages = []; // [{ id, kind, sourcePageNumber, mimeType, data, previewUrl, canvas, recompressed }]
+  let keyTruncationMsg = '';
+
+  // [{ id, kind, sourcePageNumber, mimeType, data, previewUrl, canvas, recompressed }]
   let scriptPages = [];
+  let scriptTruncationMsg = '';
   let pageIdSeq = 1;
 
   let evalSubmitting = false;
@@ -89,13 +115,14 @@
   }
 
   function getSubjectRecord(subjectId) {
+    if (!subjectId || subjectId === 'auto') return null;
     const list = getSubjects();
     if (list.length === 0) return null;
-    return list.find(s => s.subjectId === subjectId) || list[0];
+    return list.find(s => s.subjectId === subjectId) || null;
   }
 
   function getSubjectDisplayName(subj) {
-    if (!subj) return 'Physics';
+    if (!subj) return 'auto';
     const c = core();
     if (subj.subjectId === 'computer' && c.state.prepSettings && c.state.prepSettings.electiveName) {
       return c.state.prepSettings.electiveName;
@@ -105,7 +132,7 @@
 
   function findSubjectIdByName(name) {
     const norm = String(name || '').trim().toLowerCase();
-    if (!norm) return evalSubjectId;
+    if (!norm || norm === 'auto') return 'auto';
     const match = getSubjects().find(s => {
       return (
         getSubjectDisplayName(s).toLowerCase() === norm ||
@@ -116,8 +143,50 @@
     return match ? match.subjectId : evalSubjectId;
   }
 
+  /**
+   * Detects an ICSE Class X subject hint from an uploaded Question Paper filename.
+   */
+  function detectSubjectHintFromFilename(rawFileName) {
+    const base = String(rawFileName || '')
+      .replace(/\.[a-z0-9]{2,5}$/i, '')
+      .replace(/[_\-.()+[\]]+/g, ' ')
+      .toLowerCase();
+    if (!base.trim()) return '';
+
+    if (/\bbiology\b|\bbio\b|\bscience\s*3\b|\bpaper\s*3\b/.test(base)) return 'Biology';
+    if (/\bphysics\b|\bphy\b|\bscience\s*1\b/.test(base)) return 'Physics';
+    if (/\bchemistry\b|\bchem\b|\bscience\s*2\b/.test(base)) return 'Chemistry';
+    if (/\bmathematics\b|\bmaths\b|\bmath\b/.test(base)) return 'Mathematics';
+    if (/\bhistory\b|\bcivics\b|\bhcg\s*1\b/.test(base)) return 'History & Civics';
+    if (/\bgeography\b|\bgeo\b|\bhcg\s*2\b/.test(base)) return 'Geography';
+    if (/\bcomputer\b|\bjava\b|\bcta\b/.test(base)) return 'Computer Applications';
+    if (/\bliterature\b|\beng\s*lit\b|\benglish\s*2\b/.test(base)) return 'English Literature';
+    if (/\benglish\b|\beng\s*lang\b/.test(base)) return 'English Language';
+    if (/\bcommercial\b/.test(base)) return 'Commercial Studies';
+    if (/\beconomics\b|\beco\b/.test(base)) return 'Economics';
+    if (/\bhindi\b/.test(base)) return 'Hindi';
+    if (/\benvironmental\b|\bevs\b/.test(base)) return 'Environmental Applications';
+    return '';
+  }
+
+  function renderSubjectHintNote() {
+    const hintEl = document.getElementById('evalSubjectHintNote');
+    if (!hintEl) return;
+    if (qpMode === 'upload' && qpDetectedSubjectHint) {
+      hintEl.textContent = evalSubjectId === 'auto'
+        ? `Detected hint: ${qpDetectedSubjectHint} (auto-verified from Question Paper)`
+        : `Filename hint: ${qpDetectedSubjectHint}`;
+      hintEl.classList.remove('hidden');
+    } else {
+      hintEl.textContent = '';
+      hintEl.classList.add('hidden');
+    }
+  }
+
   function syncTopSwitcherLinks() {
-    const q = evalSubjectId ? `?subject=${encodeURIComponent(evalSubjectId)}` : '';
+    const q = evalSubjectId && evalSubjectId !== 'auto'
+      ? `?subject=${encodeURIComponent(evalSubjectId)}`
+      : '';
     const prepTab = document.getElementById('evalSwitchPrepTab');
     const papersTab = document.getElementById('evalSwitchPapersTab');
     if (prepTab) prepTab.href = `/prep${q}`;
@@ -131,16 +200,91 @@
     return `${(approxBytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
-  function showEvalError(msg) {
+  function buildTruncationMessage(includedEnd, totalCount, includedStart = 1) {
+    const end = Math.max(0, Math.floor(Number(includedEnd) || 0));
+    const total = Math.max(0, Math.floor(Number(totalCount) || 0));
+    const start = Math.max(1, Math.floor(Number(includedStart) || 1));
+    if (total <= end || end <= 0) return '';
+
+    const includedLabel = start === end ? `page ${end}` : `pages ${start}\u2013${end}`;
+    const omittedStart = end + 1;
+    const omittedLabel = omittedStart === total
+      ? `page ${total} was not included`
+      : `pages ${omittedStart}\u2013${total} were not included`;
+    return `Attached ${includedLabel} of ${total} \u2014 ${omittedLabel}`;
+  }
+
+  function renderTruncationBanner(elId, message) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (!message) {
+      el.textContent = '';
+      el.classList.add('hidden');
+      return;
+    }
+    el.textContent = String(message);
+    el.classList.remove('hidden');
+  }
+
+  /**
+   * Renders an unmistakable inline error alert card directly above the Evaluate Answer Script button.
+   * Explicitly states when a free daily check or paid Starter Pack credit was automatically refunded,
+   * and preserves all uploaded/rotated thumbnails for 1-tap retry.
+   */
+  function showEvalError(msg, options = {}) {
     const box = document.getElementById('evalErrorBox');
     if (!box) return;
+    box.replaceChildren();
+
     if (!msg) {
-      box.textContent = '';
       box.classList.add('hidden');
       return;
     }
-    box.textContent = String(msg);
+
+    const topRow = document.createElement('div');
+    topRow.className = 'flex items-start justify-between gap-2.5';
+
+    const heading = document.createElement('div');
+    heading.className = 'font-bold text-rose-200 text-xs sm:text-[13px]';
+    heading.textContent = 'Evaluation Could Not Complete';
+
+    const dismissBtn = document.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.className = 'px-2 py-0.5 rounded-md bg-white/[0.08] hover:bg-white/15 text-[10.5px] font-semibold text-rose-100 shrink-0';
+    dismissBtn.textContent = 'Dismiss';
+    dismissBtn.addEventListener('click', () => showEvalError(''));
+
+    topRow.appendChild(heading);
+    topRow.appendChild(dismissBtn);
+    box.appendChild(topRow);
+
+    const bodyText = document.createElement('p');
+    bodyText.className = 'text-xs text-rose-100 leading-relaxed';
+    bodyText.textContent = String(msg);
+    box.appendChild(bodyText);
+
+    if (options && options.refunded) {
+      const refundPill = document.createElement('div');
+      refundPill.className = 'rounded-xl bg-emerald-500/15 border border-emerald-400/35 px-3 py-2 text-[11.5px] font-semibold text-emerald-200';
+      refundPill.textContent = options.billingSource === 'paid'
+        ? 'Your Starter Pack credit was automatically refunded.'
+        : 'Your free daily check was automatically refunded.';
+      box.appendChild(refundPill);
+    }
+
+    if (scriptPages.length > 0) {
+      const retryHint = document.createElement('div');
+      retryHint.className = 'text-[11px] text-rose-200/85';
+      retryHint.textContent = 'Your uploaded & rotated pages are still ready above \u2014 adjust orientation (\u21BB) if needed and tap Evaluate Answer Script to retry.';
+      box.appendChild(retryHint);
+    }
+
     box.classList.remove('hidden');
+    if (options && options.scrollIntoView) {
+      try {
+        box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (_) {}
+    }
   }
 
   function getRemainingCooldownSeconds() {
@@ -202,12 +346,18 @@
         startCooldownTicker(retrySec);
         return;
       }
+      // Clear any active cooldown immediately when server reports retryAfterSeconds === 0 (e.g. after auto-refund)
+      if (cooldownTimerId) {
+        clearInterval(cooldownTimerId);
+        cooldownTimerId = null;
+      }
+      cooldownUntilMs = 0;
     }
     renderQuotaAndStarterPack();
   }
 
   // ==========================================================================
-  // EXIF-AWARE CLIENT-SIDE CANVAS COMPRESSION, 90° ROTATION & PDF.JS EXTRACTION
+  // EXIF-AWARE COMPRESSION, 90° ROTATION & HYBRID DIGITAL+DIAGRAM PDF EXTRACTION
   // ==========================================================================
   function loadImageElementFallback(file) {
     return new Promise((resolve, reject) => {
@@ -257,7 +407,7 @@
     };
   }
 
-  function renderSourceToCompressedCanvas(drawable, srcWidth, srcHeight, maxEdge = TARGET_MAX_EDGE) {
+  function renderSourceToCompressedCanvas(drawable, srcWidth, srcHeight, maxEdge) {
     const scale = Math.min(1, maxEdge / Math.max(srcWidth || 1, srcHeight || 1));
     const targetW = Math.max(1, Math.round(srcWidth * scale));
     const targetH = Math.max(1, Math.round(srcHeight * scale));
@@ -268,6 +418,20 @@
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, targetW, targetH);
     ctx.drawImage(drawable, 0, 0, targetW, targetH);
+    return canvas;
+  }
+
+  async function renderPdfPageToCanvas(page, maxEdge) {
+    const baseVp = page.getViewport({ scale: 1 });
+    const fitScale = Math.min(2.2, maxEdge / Math.max(baseVp.width || 1, baseVp.height || 1));
+    const vp = page.getViewport({ scale: fitScale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(vp.width));
+    canvas.height = Math.max(1, Math.round(vp.height));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
     return canvas;
   }
 
@@ -300,7 +464,10 @@
   function rotatePageEntryInPlace(pageEntry) {
     if (!pageEntry || !pageEntry.canvas) return;
     const rotatedCanvas = rotateCanvas90Clockwise(pageEntry.canvas);
-    const quality = pageEntry.recompressed ? ADAPTIVE_JPEG_QUALITY : PRIMARY_JPEG_QUALITY;
+    const isRef = pageEntry.kind === 'ref';
+    const quality = isRef
+      ? (pageEntry.recompressed ? REF_STEPDOWN_QUALITY : REF_PRIMARY_QUALITY)
+      : (pageEntry.recompressed ? SCRIPT_STEPDOWN_QUALITY : SCRIPT_PRIMARY_QUALITY);
     const encoded = canvasToJpegPayload(rotatedCanvas, quality);
     pageEntry.canvas = rotatedCanvas;
     pageEntry.mimeType = encoded.mimeType;
@@ -308,9 +475,39 @@
     pageEntry.previewUrl = encoded.dataUrl;
   }
 
+  async function pdfPageHasEmbeddedRasterImage(page, pdfjs) {
+    if (!page || typeof page.getOperatorList !== 'function' || !pdfjs || !pdfjs.OPS) {
+      return false;
+    }
+    try {
+      const opList = await page.getOperatorList();
+      const fnArray = opList && Array.isArray(opList.fnArray) ? opList.fnArray : [];
+      const targetOps = [
+        pdfjs.OPS.paintImageXObject,
+        pdfjs.OPS.paintInlineImageXObject,
+        pdfjs.OPS.paintJpegXObject
+      ].filter(code => typeof code === 'number');
+      if (targetOps.length === 0) return false;
+      return fnArray.some(fn => targetOps.includes(fn));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /**
+   * Processes Question Paper (maxPages = 10) or Answer Key (maxPages = 8) uploads:
+   *  - Digital PDF (>= 120 non-whitespace chars): extracts text AND inspects pages 1..maxPages
+   *    for embedded raster diagrams (getOperatorList) or diagram text cues, attaching up to 6
+   *    diagram page JPEGs alongside the text with real PDF page numbers (P3, P5, ...).
+   *  - Scanned PDF (< 120 chars): renders pages 1..maxPages at 1150px JPEG.
+   *  - Multiple photos: compresses up to maxPages at 1150px JPEG.
+   *  - Zero Silent Truncation: returns exact truncationWarning whenever input exceeds maxPages.
+   */
   async function processReferenceFiles(fileList, maxPages) {
     const files = Array.from(fileList || []);
-    if (files.length === 0) return { text: '', pages: [], fileName: '' };
+    if (files.length === 0) {
+      return { text: '', pages: [], pageCount: 0, truncationWarning: '', mode: 'empty', fileName: '' };
+    }
 
     const firstPdf = files.find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
     if (firstPdf) {
@@ -322,58 +519,100 @@
       const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buf) });
       const pdfDoc = await loadingTask.promise;
       try {
+        const totalPdfPages = pdfDoc.numPages;
+        const inspectCount = Math.min(totalPdfPages, maxPages);
+        const truncationWarning = totalPdfPages > maxPages
+          ? buildTruncationMessage(inspectCount, totalPdfPages, 1)
+          : '';
+
         let extracted = '';
-        const textPages = Math.min(pdfDoc.numPages, 15);
-        for (let p = 1; p <= textPages; p++) {
+        const perPageMeta = [];
+
+        for (let p = 1; p <= inspectCount; p++) {
           const page = await pdfDoc.getPage(p);
           const tc = await page.getTextContent();
           const pageStr = (tc.items || []).map(it => it.str || '').join(' ').replace(/\s+/g, ' ').trim();
-          if (pageStr) {
+          if (pageStr && extracted.length < 31000) {
             extracted += `[Page ${p}] ${pageStr}\n`;
           }
-          if (extracted.length >= 23000) break;
+          perPageMeta.push({ pageNumber: p, page, pageStr });
         }
 
         const nonSpaceLen = extracted.replace(/\s+/g, '').length;
         if (nonSpaceLen >= 120) {
+          // Hybrid Digital + Diagram PDF inspection across pages 1..inspectCount
+          const diagramCandidates = [];
+          for (const item of perPageMeta) {
+            const hasRaster = await pdfPageHasEmbeddedRasterImage(item.page, pdfjs);
+            const hasCue = DIAGRAM_TEXT_CUE_RE.test(item.pageStr);
+            if (hasRaster || hasCue) {
+              diagramCandidates.push({
+                ...item,
+                hasRaster,
+                hasCue,
+                priority: (hasRaster && hasCue) ? 3 : (hasCue ? 2 : 1)
+              });
+            }
+          }
+
+          const maxDiagramSlots = Math.min(MAX_HYBRID_DIAGRAM_PAGES, maxPages);
+          const selectedDiagramMeta = diagramCandidates
+            .sort((a, b) => b.priority - a.priority || a.pageNumber - b.pageNumber)
+            .slice(0, maxDiagramSlots)
+            .sort((a, b) => a.pageNumber - b.pageNumber);
+
+          const diagramPages = [];
+          const diagramQuality = selectedDiagramMeta.length > 6 ? REF_STEPDOWN_QUALITY : REF_PRIMARY_QUALITY;
+          for (const diag of selectedDiagramMeta) {
+            const canvas = await renderPdfPageToCanvas(diag.page, REF_MAX_EDGE);
+            const encoded = canvasToJpegPayload(canvas, diagramQuality);
+            diagramPages.push({
+              id: `ref_${pageIdSeq++}`,
+              kind: 'ref',
+              sourcePageNumber: diag.pageNumber,
+              mimeType: encoded.mimeType,
+              data: encoded.data,
+              previewUrl: encoded.dataUrl,
+              canvas,
+              recompressed: diagramQuality <= REF_STEPDOWN_QUALITY
+            });
+          }
+
           return {
-            text: extracted.slice(0, 23500),
-            pages: [],
-            pageCount: pdfDoc.numPages,
-            mode: 'text',
+            text: extracted.slice(0, 31500),
+            pages: diagramPages,
+            pageCount: inspectCount,
+            totalInputPages: totalPdfPages,
+            truncationWarning,
+            mode: diagramPages.length > 0 ? 'hybrid' : 'text',
             fileName: firstPdf.name || ''
           };
         }
 
-        // Scanned PDF (< 120 chars of embedded text) -> render up to maxPages to crisp <= 1500px JPEG
-        const renderCount = Math.min(pdfDoc.numPages, maxPages);
+        // Scanned PDF (< 120 chars of selectable text) -> render up to maxPages at 1150px JPEG
         const pages = [];
-        for (let p = 1; p <= renderCount; p++) {
-          const page = await pdfDoc.getPage(p);
-          const baseVp = page.getViewport({ scale: 1 });
-          const fitScale = Math.min(2.2, TARGET_MAX_EDGE / Math.max(baseVp.width, baseVp.height));
-          const vp = page.getViewport({ scale: fitScale });
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(vp.width));
-          canvas.height = Math.max(1, Math.round(vp.height));
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          await page.render({ canvasContext: ctx, viewport: vp }).promise;
-          const encoded = canvasToJpegPayload(canvas, PRIMARY_JPEG_QUALITY);
+        const scanQuality = inspectCount > 6 ? REF_STEPDOWN_QUALITY : REF_PRIMARY_QUALITY;
+        for (const item of perPageMeta) {
+          const canvas = await renderPdfPageToCanvas(item.page, REF_MAX_EDGE);
+          const encoded = canvasToJpegPayload(canvas, scanQuality);
           pages.push({
             id: `ref_${pageIdSeq++}`,
+            kind: 'ref',
+            sourcePageNumber: item.pageNumber,
             mimeType: encoded.mimeType,
             data: encoded.data,
             previewUrl: encoded.dataUrl,
             canvas,
-            recompressed: false
+            recompressed: scanQuality <= REF_STEPDOWN_QUALITY
           });
         }
+
         return {
           text: '',
           pages,
-          pageCount: renderCount,
+          pageCount: inspectCount,
+          totalInputPages: totalPdfPages,
+          truncationWarning,
           mode: 'scanned_pdf',
           fileName: firstPdf.name || ''
         };
@@ -382,37 +621,48 @@
       }
     }
 
-    // Image files (up to maxPages)
-    const imageFiles = files
-      .filter(f => /^image\/(jpeg|png|webp)$/i.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name))
-      .slice(0, maxPages);
-
-    if (imageFiles.length === 0) {
+    // Image files (up to maxPages, with explicit truncation notice if > maxPages selected)
+    const allValidImages = files.filter(
+      f => /^image\/(jpeg|png|webp)$/i.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name)
+    );
+    if (allValidImages.length === 0) {
       throw new Error('Unsupported file format. Upload a PDF, JPEG, PNG, or WebP file.');
     }
 
+    const imageFiles = allValidImages.slice(0, maxPages);
+    const truncationWarning = allValidImages.length > maxPages
+      ? buildTruncationMessage(imageFiles.length, allValidImages.length, 1)
+      : '';
+    const refQuality = imageFiles.length > 6 ? REF_STEPDOWN_QUALITY : REF_PRIMARY_QUALITY;
+
     const pages = [];
-    for (const imgFile of imageFiles) {
+    for (let idx = 0; idx < imageFiles.length; idx++) {
+      const imgFile = imageFiles[idx];
       const oriented = await loadOrientedDrawableFromFile(imgFile);
       try {
-        const canvas = renderSourceToCompressedCanvas(oriented.drawable, oriented.width, oriented.height);
-        const encoded = canvasToJpegPayload(canvas, PRIMARY_JPEG_QUALITY);
+        const canvas = renderSourceToCompressedCanvas(oriented.drawable, oriented.width, oriented.height, REF_MAX_EDGE);
+        const encoded = canvasToJpegPayload(canvas, refQuality);
         pages.push({
           id: `ref_${pageIdSeq++}`,
+          kind: 'ref',
+          sourcePageNumber: idx + 1,
           mimeType: encoded.mimeType,
           data: encoded.data,
           previewUrl: encoded.dataUrl,
           canvas,
-          recompressed: false
+          recompressed: refQuality <= REF_STEPDOWN_QUALITY
         });
       } finally {
         oriented.cleanup();
       }
     }
+
     return {
       text: '',
       pages,
       pageCount: pages.length,
+      totalInputPages: allValidImages.length,
+      truncationWarning,
       mode: 'images',
       fileName: imageFiles[0] ? imageFiles[0].name : ''
     };
@@ -425,26 +675,50 @@
     return qpChars + keyChars + scriptChars;
   }
 
+  /**
+   * Smart adaptive JPEG recompression targeting <= 6.5 MB combined base64 (safely below 7.5 MB server limit):
+   *  - Reference (QP / Key) pages step down to 0.58 when > 6 pages or total > 5.2 MB
+   *  - Answer Script pages step down from 0.78 -> 0.62 when total nears 6.0 MB
+   *  - Final emergency compact pass ensures 26–34 dense pages still fit <= 6.5 MB
+   */
   function applyAdaptiveRecompressionIfNeeded() {
-    if (getTotalBase64Chars() <= ADAPTIVE_BASE64_THRESHOLD) return;
-
-    const recompressList = (list, targetEdge) => {
+    const stepDownList = (list, maxEdge, quality, markFlag = 'recompressed') => {
       list.forEach(pg => {
-        if (pg.canvas && !pg.recompressed) {
-          const smallerCanvas = renderSourceToCompressedCanvas(pg.canvas, pg.canvas.width, pg.canvas.height, targetEdge);
-          const encoded = canvasToJpegPayload(smallerCanvas, ADAPTIVE_JPEG_QUALITY);
-          pg.canvas = smallerCanvas;
+        if (pg.canvas && !pg[markFlag]) {
+          const targetCanvas = (pg.canvas.width > maxEdge || pg.canvas.height > maxEdge)
+            ? renderSourceToCompressedCanvas(pg.canvas, pg.canvas.width, pg.canvas.height, maxEdge)
+            : pg.canvas;
+          const encoded = canvasToJpegPayload(targetCanvas, quality);
+          pg.canvas = targetCanvas;
           pg.data = encoded.data;
           pg.previewUrl = encoded.dataUrl;
-          pg.recompressed = true;
+          pg[markFlag] = true;
         }
       });
     };
 
-    recompressList(scriptPages, 1280);
-    if (getTotalBase64Chars() > ADAPTIVE_BASE64_THRESHOLD) {
-      recompressList(uploadedQpPages, 1280);
-      recompressList(uploadedKeyPages, 1280);
+    if (uploadedQpPages.length > 6) {
+      stepDownList(uploadedQpPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
+    }
+    if (uploadedKeyPages.length > 6) {
+      stepDownList(uploadedKeyPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
+    }
+
+    if (getTotalBase64Chars() > REF_STEPDOWN_BASE64_THRESHOLD) {
+      stepDownList(uploadedQpPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
+      stepDownList(uploadedKeyPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
+    }
+
+    if (getTotalBase64Chars() > SCRIPT_STEPDOWN_BASE64_THRESHOLD) {
+      stepDownList(scriptPages, SCRIPT_MAX_EDGE, SCRIPT_STEPDOWN_QUALITY);
+    }
+
+    if (getTotalBase64Chars() > TARGET_COMBINED_BASE64_BUDGET) {
+      stepDownList(uploadedQpPages, 1020, 0.50, 'deepCompressed');
+      stepDownList(uploadedKeyPages, 1020, 0.50, 'deepCompressed');
+      if (getTotalBase64Chars() > TARGET_COMBINED_BASE64_BUDGET) {
+        stepDownList(scriptPages, 1280, 0.55, 'deepCompressed');
+      }
     }
   }
 
@@ -452,61 +726,72 @@
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
 
-    const remainingSlots = MAX_SCRIPT_PAGES - scriptPages.length;
-    if (remainingSlots <= 0) {
+    if (scriptPages.length >= MAX_SCRIPT_PAGES) {
+      scriptTruncationMsg = `Maximum ${MAX_SCRIPT_PAGES} handwritten answer script pages already attached \u2014 remove a page to add another.`;
+      renderTruncationBanner('evalScriptTruncateWarn', scriptTruncationMsg);
       core().showToast(`Maximum ${MAX_SCRIPT_PAGES} handwritten pages reached`, 'amber');
       return;
     }
 
     showEvalError('');
-    for (const file of files) {
-      if (scriptPages.length >= MAX_SCRIPT_PAGES) break;
+    let batchAdded = 0;
+    let batchTotalIncoming = 0;
+    let singlePdfTruncMsg = '';
 
+    for (const file of files) {
       if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
         const pdfjs = ensurePdfJsWorker();
         if (!pdfjs) throw new Error('PDF reader module is still loading. Please retry.');
         const buf = await file.arrayBuffer();
         const pdfDoc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
         try {
-          const maxToRender = Math.min(pdfDoc.numPages, MAX_SCRIPT_PAGES - scriptPages.length);
+          const totalInPdf = pdfDoc.numPages;
+          batchTotalIncoming += totalInPdf;
+          const remainingSlots = Math.max(0, MAX_SCRIPT_PAGES - scriptPages.length);
+          const maxToRender = Math.min(totalInPdf, remainingSlots);
+
+          if (files.length === 1 && scriptPages.length === 0 && totalInPdf > maxToRender) {
+            singlePdfTruncMsg = buildTruncationMessage(maxToRender, totalInPdf, 1);
+          }
+
           for (let p = 1; p <= maxToRender; p++) {
             const page = await pdfDoc.getPage(p);
-            const baseVp = page.getViewport({ scale: 1 });
-            const fitScale = Math.min(2.2, TARGET_MAX_EDGE / Math.max(baseVp.width, baseVp.height));
-            const vp = page.getViewport({ scale: fitScale });
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.round(vp.width));
-            canvas.height = Math.max(1, Math.round(vp.height));
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            await page.render({ canvasContext: ctx, viewport: vp }).promise;
-            const encoded = canvasToJpegPayload(canvas, PRIMARY_JPEG_QUALITY);
+            const canvas = await renderPdfPageToCanvas(page, SCRIPT_MAX_EDGE);
+            const encoded = canvasToJpegPayload(canvas, SCRIPT_PRIMARY_QUALITY);
             scriptPages.push({
               id: `sp_${pageIdSeq++}`,
+              kind: 'script',
+              sourcePageNumber: p,
               mimeType: encoded.mimeType,
               data: encoded.data,
               previewUrl: encoded.dataUrl,
               canvas,
               recompressed: false
             });
+            batchAdded += 1;
           }
         } finally {
           await pdfDoc.destroy().catch(() => {});
         }
       } else if (/^image\/(jpeg|png|webp)$/i.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name)) {
+        batchTotalIncoming += 1;
+        if (scriptPages.length >= MAX_SCRIPT_PAGES) continue;
+
         const oriented = await loadOrientedDrawableFromFile(file);
         try {
-          const canvas = renderSourceToCompressedCanvas(oriented.drawable, oriented.width, oriented.height);
-          const encoded = canvasToJpegPayload(canvas, PRIMARY_JPEG_QUALITY);
+          const canvas = renderSourceToCompressedCanvas(oriented.drawable, oriented.width, oriented.height, SCRIPT_MAX_EDGE);
+          const encoded = canvasToJpegPayload(canvas, SCRIPT_PRIMARY_QUALITY);
           scriptPages.push({
             id: `sp_${pageIdSeq++}`,
+            kind: 'script',
+            sourcePageNumber: scriptPages.length + 1,
             mimeType: encoded.mimeType,
             data: encoded.data,
             previewUrl: encoded.dataUrl,
             canvas,
             recompressed: false
           });
+          batchAdded += 1;
         } finally {
           oriented.cleanup();
         }
@@ -514,6 +799,13 @@
         throw new Error(`Unsupported file "${file.name}". Upload JPEG, PNG, WebP, or PDF.`);
       }
     }
+
+    if (batchTotalIncoming > batchAdded) {
+      scriptTruncationMsg = singlePdfTruncMsg || buildTruncationMessage(batchAdded, batchTotalIncoming, 1);
+    } else if (scriptPages.length < MAX_SCRIPT_PAGES) {
+      scriptTruncationMsg = '';
+    }
+    renderTruncationBanner('evalScriptTruncateWarn', scriptTruncationMsg);
 
     applyAdaptiveRecompressionIfNeeded();
     renderScriptThumbnails();
@@ -530,11 +822,18 @@
     const sel = document.getElementById('evalSubjectSelect');
     const analyticsSel = document.getElementById('evalAnalyticsSubjectFilter');
 
-    if (sel && subjects.length > 0) {
-      if (!subjects.some(s => s.subjectId === evalSubjectId)) {
-        evalSubjectId = subjects[0].subjectId;
+    if (sel) {
+      if (evalSubjectId !== 'auto' && subjects.length > 0 && !subjects.some(s => s.subjectId === evalSubjectId)) {
+        evalSubjectId = 'auto';
       }
       sel.replaceChildren();
+
+      const autoOpt = document.createElement('option');
+      autoOpt.value = 'auto';
+      autoOpt.textContent = 'Auto-detect from Question Paper (Recommended)';
+      if (evalSubjectId === 'auto') autoOpt.selected = true;
+      sel.appendChild(autoOpt);
+
       subjects.forEach(s => {
         const opt = document.createElement('option');
         opt.value = s.subjectId;
@@ -562,6 +861,7 @@
       });
     }
 
+    renderSubjectHintNote();
     syncTopSwitcherLinks();
   }
 
@@ -574,7 +874,7 @@
     if (podhaRecentPapers.length === 0) {
       const emptyOpt = document.createElement('option');
       emptyOpt.value = '';
-      emptyOpt.textContent = 'No saved PoDha AI papers yet — switch to "Upload PDF / Photos" or generate a paper first';
+      emptyOpt.textContent = 'No saved PoDha AI papers yet \u2014 switch to "Upload PDF / Photos" or generate a paper first';
       sel.appendChild(emptyOpt);
       selectedPodhaPaperId = '';
       if (meta) {
@@ -597,8 +897,17 @@
     });
 
     const chosen = podhaRecentPapers.find(p => p.id === selectedPodhaPaperId);
-    if (chosen && meta) {
-      meta.textContent = `Includes official CISCE marking scheme for ${(chosen.paper && chosen.paper.title) || chosen.subject}.`;
+    if (chosen) {
+      if (qpMode === 'podha') {
+        const matchedId = findSubjectIdByName(chosen.subject);
+        if (matchedId && matchedId !== 'auto') {
+          evalSubjectId = matchedId;
+          renderSubjectSelects();
+        }
+      }
+      if (meta) {
+        meta.textContent = `Includes official CISCE marking scheme for ${(chosen.paper && chosen.paper.title) || chosen.subject}.`;
+      }
     }
   }
 
@@ -621,13 +930,38 @@
     }
     if (podhaPanel) podhaPanel.classList.toggle('hidden', !isPodha);
     if (uploadPanel) uploadPanel.classList.toggle('hidden', isPodha);
+    renderSubjectHintNote();
+  }
+
+  function updateReferenceStatusLine(kind) {
+    const isQp = kind === 'qp';
+    const pages = isQp ? uploadedQpPages : uploadedKeyPages;
+    const hasText = isQp ? Boolean(uploadedQpText) : Boolean(uploadedKeyText);
+    const textPageCount = isQp ? uploadedQpTextPageCount : uploadedKeyTextPageCount;
+    const statusEl = document.getElementById(isQp ? 'evalQpStatusText' : 'evalKeyStatusText');
+    if (!statusEl) return;
+
+    if (hasText && pages.length > 0) {
+      const pageLabels = pages.map((pg, idx) => `P${pg.sourcePageNumber || (idx + 1)}`).join(', ');
+      statusEl.textContent = `Extracted text from ${textPageCount} page(s) + ${pages.length} diagram page(s) attached (${pageLabels})`;
+    } else if (hasText) {
+      statusEl.textContent = isQp
+        ? `Extracted digital text from ${textPageCount} PDF page(s).`
+        : `Extracted marking scheme text (${textPageCount} page(s)).`;
+    } else if (pages.length > 0) {
+      const b64Chars = pages.reduce((sum, pg) => sum + pg.data.length, 0);
+      statusEl.textContent = `${pages.length} page image(s) ready \u2022 ${formatBytesFromBase64Chars(b64Chars)}`;
+    } else {
+      statusEl.textContent = isQp
+        ? 'No question paper uploaded yet.'
+        : 'Optional \u2014 CISCE rubric used if omitted.';
+    }
   }
 
   function renderReferenceThumbnails(kind) {
     const isQp = kind === 'qp';
     const pages = isQp ? uploadedQpPages : uploadedKeyPages;
     const grid = document.getElementById(isQp ? 'evalQpThumbsGrid' : 'evalKeyThumbsGrid');
-    const statusEl = document.getElementById(isQp ? 'evalQpStatusText' : 'evalKeyStatusText');
     const clearBtn = document.getElementById(isQp ? 'evalClearQpBtn' : 'evalClearKeyBtn');
 
     if (grid) {
@@ -635,6 +969,7 @@
       grid.classList.toggle('hidden', pages.length === 0);
 
       pages.forEach((pg, idx) => {
+        const displayPageNum = pg.sourcePageNumber || (idx + 1);
         const card = document.createElement('div');
         card.className = 'rounded-lg bg-black/50 border border-white/12 p-1.5 space-y-1 flex flex-col';
 
@@ -642,12 +977,12 @@
         imgWrap.className = 'relative aspect-[3/4] rounded overflow-hidden bg-black/60';
         const img = document.createElement('img');
         img.src = pg.previewUrl;
-        img.alt = `${isQp ? 'Question paper' : 'Answer key'} page ${idx + 1}`;
+        img.alt = `${isQp ? 'Question paper' : 'Answer key'} page ${displayPageNum}`;
         img.className = 'w-full h-full object-cover';
 
         const numTag = document.createElement('span');
         numTag.className = 'absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/80 border border-white/15 font-mono tabular-nums text-[9.5px] font-bold text-[#f4f5f4]';
-        numTag.textContent = `P${idx + 1}`;
+        numTag.textContent = `P${displayPageNum}`;
 
         imgWrap.appendChild(img);
         imgWrap.appendChild(numTag);
@@ -659,7 +994,7 @@
         rotBtn.type = 'button';
         rotBtn.className = 'px-1.5 h-6 rounded bg-white/[0.08] hover:bg-white/15 text-[10.5px] font-semibold text-[#2dd4bf] inline-flex items-center gap-0.5';
         rotBtn.title = 'Rotate 90\u00B0 clockwise';
-        rotBtn.setAttribute('aria-label', `Rotate ${isQp ? 'question paper' : 'answer key'} page ${idx + 1} 90 degrees clockwise`);
+        rotBtn.setAttribute('aria-label', `Rotate ${isQp ? 'question paper' : 'answer key'} page ${displayPageNum} 90 degrees clockwise`);
         rotBtn.textContent = '\u21BB 90\u00B0';
         rotBtn.addEventListener('click', () => {
           rotatePageEntryInPlace(pg);
@@ -687,18 +1022,13 @@
       });
     }
 
-    const hasText = isQp ? Boolean(uploadedQpText) : Boolean(uploadedKeyText);
-    if (!hasText && statusEl) {
-      if (pages.length > 0) {
-        const b64Chars = pages.reduce((sum, pg) => sum + pg.data.length, 0);
-        statusEl.textContent = `${pages.length} page image(s) ready \u2022 ${formatBytesFromBase64Chars(b64Chars)}`;
-      } else {
-        statusEl.textContent = isQp
-          ? 'No question paper uploaded yet.'
-          : 'Optional \u2014 CISCE rubric used if omitted.';
-      }
-    }
+    updateReferenceStatusLine(kind);
+    renderTruncationBanner(
+      isQp ? 'evalQpTruncateWarn' : 'evalKeyTruncateWarn',
+      isQp ? qpTruncationMsg : keyTruncationMsg
+    );
 
+    const hasText = isQp ? Boolean(uploadedQpText) : Boolean(uploadedKeyText);
     if (clearBtn) {
       clearBtn.classList.toggle('hidden', !hasText && pages.length === 0);
     }
@@ -719,6 +1049,7 @@
     if (clearBtn) {
       clearBtn.classList.toggle('hidden', scriptPages.length === 0);
     }
+    renderTruncationBanner('evalScriptTruncateWarn', scriptTruncationMsg);
 
     grid.replaceChildren();
     grid.classList.toggle('hidden', scriptPages.length === 0);
@@ -812,6 +1143,9 @@
       delBtn.textContent = 'Remove';
       delBtn.addEventListener('click', () => {
         scriptPages.splice(idx, 1);
+        if (scriptPages.length < MAX_SCRIPT_PAGES) {
+          scriptTruncationMsg = '';
+        }
         renderScriptThumbnails();
         renderQuotaAndStarterPack();
       });
@@ -918,7 +1252,7 @@
   function buildPracticeWeakChaptersHref(subjectName, chaptersArr) {
     const subjId = findSubjectIdByName(subjectName);
     const params = new URLSearchParams();
-    if (subjId) params.set('subject', subjId);
+    if (subjId && subjId !== 'auto') params.set('subject', subjId);
     if (Array.isArray(chaptersArr) && chaptersArr.length > 0) {
       params.set('chapters', chaptersArr.slice(0, 10).join('|'));
     }
@@ -944,6 +1278,132 @@
     if (!q) return false;
     if (q.isMcq === true && Number(q.maxMarks) <= 1) return true;
     return Number(q.maxMarks) === 1 && /^Q(?:uestion)?\s*1\s*\(/i.test(String(q.questionNumber || ''));
+  }
+
+  /**
+   * Builds the collapsible "Scan Coverage — X / Y Pages Read" receipt card
+   * right above Question-by-Question Examiner Review (100% XSS-safe DOM).
+   */
+  function buildScanCoverageReceiptCard(report) {
+    const pageCoverage = Array.isArray(report.pageCoverage) ? report.pageCoverage : [];
+    const coverageWarning = typeof report.coverageWarning === 'string' && report.coverageWarning.trim()
+      ? report.coverageWarning.trim()
+      : '';
+    if (pageCoverage.length === 0 && !coverageWarning) return null;
+
+    const totalPages = Math.max(pageCoverage.length, Math.floor(Number(report.uploadedPagesCount) || 0), 1);
+    const clearPagesCount = pageCoverage.length > 0
+      ? pageCoverage.filter(pg => pg && pg.readable !== false && Array.isArray(pg.questionsFound) && pg.questionsFound.length > 0).length
+      : (coverageWarning ? 0 : totalPages);
+
+    const hasFlaggedPage = pageCoverage.some(
+      pg => !pg || pg.readable === false || !Array.isArray(pg.questionsFound) || pg.questionsFound.length === 0
+    );
+    const hasAttention = Boolean(coverageWarning) || hasFlaggedPage;
+
+    const wrap = document.createElement('div');
+    wrap.className = `eval-coverage-card ${hasAttention ? 'eval-coverage-card--warn' : ''} p-4 space-y-3`;
+
+    const headerBtn = document.createElement('button');
+    headerBtn.type = 'button';
+    headerBtn.className = 'w-full flex flex-wrap items-center justify-between gap-2 text-left';
+
+    const leftTitleWrap = document.createElement('div');
+    leftTitleWrap.className = 'flex flex-wrap items-center gap-2';
+
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'font-mono tabular-nums text-xs sm:text-[13px] font-bold text-[#f4f5f4]';
+    titleSpan.textContent = `Scan Coverage \u2014 ${clearPagesCount} / ${totalPages} Pages Read`;
+    leftTitleWrap.appendChild(titleSpan);
+
+    const badge = document.createElement('span');
+    badge.className = hasAttention
+      ? 'px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 font-mono text-[10px] font-bold text-amber-200'
+      : 'px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 font-mono text-[10px] font-bold text-emerald-300';
+    badge.textContent = hasAttention ? 'Check Flagged Pages' : 'All Pages Verified';
+    leftTitleWrap.appendChild(badge);
+
+    const toggleTxt = document.createElement('span');
+    toggleTxt.className = 'text-[11px] font-semibold text-[#2dd4bf]';
+
+    headerBtn.appendChild(leftTitleWrap);
+    headerBtn.appendChild(toggleTxt);
+    wrap.appendChild(headerBtn);
+
+    if (coverageWarning) {
+      const warnBox = document.createElement('div');
+      warnBox.className = 'rounded-xl bg-amber-500/15 border border-amber-400/35 px-3 py-2 text-xs text-amber-200 leading-relaxed';
+      warnBox.textContent = coverageWarning;
+      wrap.appendChild(warnBox);
+    }
+
+    const listBody = document.createElement('div');
+    listBody.className = 'grid grid-cols-1 md:grid-cols-2 gap-2 pt-0.5';
+
+    pageCoverage.forEach((pg, idx) => {
+      const pNum = pg && Number.isInteger(Number(pg.pageNumber)) ? Number(pg.pageNumber) : (idx + 1);
+      const qFound = pg && Array.isArray(pg.questionsFound) ? pg.questionsFound : [];
+      const isReadable = pg ? pg.readable !== false : false;
+      const isClean = isReadable && qFound.length > 0;
+
+      const row = document.createElement('div');
+      row.className = isClean
+        ? 'rounded-xl bg-black/35 border border-white/10 px-3 py-2 space-y-0.5'
+        : 'rounded-xl bg-amber-500/12 border border-amber-400/40 px-3 py-2 space-y-0.5';
+
+      const line1 = document.createElement('div');
+      line1.className = 'flex items-center justify-between gap-2 text-xs';
+
+      const pLabel = document.createElement('span');
+      pLabel.className = 'font-mono tabular-nums font-bold text-[#f4f5f4]';
+      const statusWord = isClean
+        ? 'Clear'
+        : (!isReadable ? 'Unreadable / Check Rotation' : 'No Questions Matched');
+      const qSummary = qFound.length > 0
+        ? (qFound.length <= 8 ? qFound.join(', ') : `${qFound.slice(0, 7).join(', ')} +${qFound.length - 7} more`)
+        : '0 questions extracted';
+      pLabel.textContent = `P${pNum} \u00B7 ${statusWord}`;
+
+      const countTag = document.createElement('span');
+      countTag.className = isClean
+        ? 'font-mono tabular-nums text-[10.5px] text-emerald-300 shrink-0'
+        : 'font-mono tabular-nums text-[10.5px] text-amber-200 shrink-0';
+      countTag.textContent = `${qFound.length} item${qFound.length === 1 ? '' : 's'}`;
+
+      line1.appendChild(pLabel);
+      line1.appendChild(countTag);
+
+      const line2 = document.createElement('div');
+      line2.className = 'text-[11px] font-mono text-[#a1a7a5] truncate';
+      line2.textContent = qFound.length > 0
+        ? qSummary
+        : (pg && pg.note ? String(pg.note) : 'Rotate upright (\u21BB) or retake photo in brighter light.');
+
+      row.appendChild(line1);
+      row.appendChild(line2);
+      listBody.appendChild(row);
+    });
+
+    let isOpen = hasAttention || pageCoverage.length <= 6;
+    const syncExpandState = () => {
+      listBody.classList.toggle('hidden', !isOpen || pageCoverage.length === 0);
+      headerBtn.setAttribute('aria-expanded', String(isOpen));
+      toggleTxt.textContent = pageCoverage.length === 0
+        ? ''
+        : (isOpen ? 'Hide page receipt' : 'Show page receipt');
+    };
+    headerBtn.addEventListener('click', () => {
+      if (pageCoverage.length === 0) return;
+      isOpen = !isOpen;
+      syncExpandState();
+    });
+    syncExpandState();
+
+    if (pageCoverage.length > 0) {
+      wrap.appendChild(listBody);
+    }
+
+    return wrap;
   }
 
   /**
@@ -1023,6 +1483,16 @@
     subjPill.className = 'px-2.5 py-0.5 rounded-full bg-[#14b8a6]/15 border border-[#14b8a6]/35 text-[10px] font-mono font-bold uppercase text-[#2dd4bf]';
     subjPill.textContent = String(report.subject || 'ICSE');
     pillRow.appendChild(subjPill);
+
+    if (report.selectedSubjectMismatch) {
+      const autoSubjPill = document.createElement('span');
+      autoSubjPill.className = 'px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/35 text-[10px] font-mono font-semibold text-sky-200';
+      autoSubjPill.textContent = `Auto-corrected to ${report.subject || report.detectedSubject || 'ICSE'}`;
+      if (report.originalSelectedSubject) {
+        autoSubjPill.title = `Dropdown had "${report.originalSelectedSubject}" selected`;
+      }
+      pillRow.appendChild(autoSubjPill);
+    }
 
     if (isPartialScript) {
       const partialPill = document.createElement('span');
@@ -1223,7 +1693,13 @@
     diagGrid.appendChild(weakCard);
     mount.appendChild(diagGrid);
 
-    // 4. Question-by-Question Review with Mutually Exclusive Filter Chips (A + B + C + D === N)
+    // 4. Collapsible "Scan Coverage — X / Y Pages Read" Receipt Card (Directly Above Question-by-Question Review)
+    const coverageCard = buildScanCoverageReceiptCard(report);
+    if (coverageCard) {
+      mount.appendChild(coverageCard);
+    }
+
+    // 5. Question-by-Question Review with Mutually Exclusive Filter Chips (A + B + C + D === N)
     const qSection = document.createElement('div');
     qSection.className = 'space-y-3.5 pt-2';
 
@@ -1343,12 +1819,22 @@
         headRow.appendChild(scoreBadge);
         card.appendChild(headRow);
 
+        const studentWrote = q.studentAnswerTranscription || q.studentAnswerSummary || '';
+        const cleanOneLineRead = String(
+          studentWrote || (unattempted ? 'Not attempted on uploaded pages' : 'Attempted on answer script')
+        ).replace(/\s+/g, ' ').trim();
+
+        // Compact 1-line "Read: <studentAnswerTranscription>" preview directly beneath header (always visible even when collapsed)
+        const readPreview = document.createElement('div');
+        readPreview.className = 'eval-read-preview text-[11.5px] font-mono text-[#9aa3a0]';
+        readPreview.textContent = `Read: ${cleanOneLineRead}`;
+        card.appendChild(readPreview);
+
         const fb = document.createElement('p');
         fb.className = 'text-xs text-[#e2e8f0] leading-relaxed';
         fb.textContent = String(q.feedback || '');
         card.appendChild(fb);
 
-        const studentWrote = q.studentAnswerTranscription || q.studentAnswerSummary || '';
         const verifiedAns = q.verifiedCorrectAnswer || q.modelAnswerSnippet || '';
         const showKeywords =
           !isOneMarkMcqQuestion(q) &&
@@ -1407,11 +1893,11 @@
 
         let expanded = !full && !unattempted;
         detailsBox.classList.toggle('hidden', !expanded);
-        detailsToggle.textContent = expanded ? 'Hide details' : 'Show transcription & verified CISCE answer';
+        detailsToggle.textContent = expanded ? 'Hide details' : 'Show full transcription & verified CISCE answer';
         detailsToggle.addEventListener('click', () => {
           expanded = !expanded;
           detailsBox.classList.toggle('hidden', !expanded);
-          detailsToggle.textContent = expanded ? 'Hide details' : 'Show transcription & verified CISCE answer';
+          detailsToggle.textContent = expanded ? 'Hide details' : 'Show full transcription & verified CISCE answer';
         });
 
         card.appendChild(detailsToggle);
@@ -1880,6 +2366,9 @@
         podhaRecentPapers = pData.recentPapers;
         if (podhaRecentPapers.length === 0) {
           qpMode = 'upload';
+          if (!userManuallyPickedUploadSubject) {
+            evalSubjectId = 'auto';
+          }
         }
       }
     }
@@ -1901,6 +2390,7 @@
 
     renderQpModeTabs();
     renderPodhaPapersDropdown();
+    renderSubjectSelects();
     renderQuotaAndStarterPack();
     renderAnalyticsDashboard();
   }
@@ -1914,26 +2404,31 @@
     if (evalSubmitting) return;
 
     if (scriptPages.length === 0) {
-      showEvalError('Please add at least 1 handwritten answer script photo or PDF.');
+      showEvalError('Please add at least 1 handwritten answer script photo or PDF.', { scrollIntoView: true });
       return;
     }
 
     if (qpMode === 'podha' && !selectedPodhaPaperId) {
-      showEvalError('Select a PoDha paper or switch Step 1 to "Upload PDF / Photos".');
+      showEvalError('Select a PoDha paper or switch Step 1 to "Upload PDF / Photos".', { scrollIntoView: true });
       return;
     }
     if (qpMode === 'upload' && !uploadedQpText && uploadedQpPages.length === 0) {
-      showEvalError('Please upload the Question Paper PDF or photos in Step 1.');
+      showEvalError('Please upload the Question Paper PDF or photos in Step 1.', { scrollIntoView: true });
       return;
     }
 
     const token = await getVerifiedAccessToken();
     if (!token) {
-      showEvalError('Your sign-in session expired. Please sign in again.');
+      showEvalError('Your sign-in session expired. Please sign in again.', { scrollIntoView: true });
       return;
     }
 
+    applyAdaptiveRecompressionIfNeeded();
+
     const subj = getSubjectRecord(evalSubjectId);
+    const submittedSubject = (qpMode === 'upload' && (!subj || evalSubjectId === 'auto'))
+      ? 'auto'
+      : (subj ? getSubjectDisplayName(subj) : 'auto');
     const titleInput = document.getElementById('evalPaperTitleInput');
     const customTitle = titleInput ? titleInput.value.trim() : '';
 
@@ -1943,21 +2438,30 @@
 
     try {
       const payload = {
-        subject: getSubjectDisplayName(subj),
+        subject: submittedSubject,
         paperTitle: customTitle || undefined,
         questionPaperFileName: qpMode === 'upload' && uploadedQpFileName ? uploadedQpFileName : undefined,
         sourcePaperId: qpMode === 'podha' ? selectedPodhaPaperId : undefined,
         questionPaperText: qpMode === 'upload' && uploadedQpText ? uploadedQpText : undefined,
         questionPaperImages: qpMode === 'upload' && uploadedQpPages.length > 0
-          ? uploadedQpPages.map(pg => ({ mimeType: pg.mimeType, data: pg.data }))
+          ? uploadedQpPages.map((pg, idx) => ({
+              mimeType: pg.mimeType,
+              data: pg.data,
+              pageNumber: pg.sourcePageNumber || (idx + 1)
+            }))
           : undefined,
         answerKeyText: qpMode === 'upload' && uploadedKeyText ? uploadedKeyText : undefined,
         answerKeyImages: qpMode === 'upload' && uploadedKeyPages.length > 0
-          ? uploadedKeyPages.map(pg => ({ mimeType: pg.mimeType, data: pg.data }))
+          ? uploadedKeyPages.map((pg, idx) => ({
+              mimeType: pg.mimeType,
+              data: pg.data,
+              pageNumber: pg.sourcePageNumber || (idx + 1)
+            }))
           : undefined,
-        answerScriptImages: scriptPages.map(pg => ({
+        answerScriptImages: scriptPages.map((pg, idx) => ({
           mimeType: pg.mimeType,
-          data: pg.data
+          data: pg.data,
+          pageNumber: idx + 1
         }))
       };
 
@@ -1980,14 +2484,20 @@
         if (res.status === 429 && data && data.retryAfterSeconds) {
           startCooldownTicker(data.retryAfterSeconds);
         }
-        const wasRefunded = Boolean(data && (data.creditRefunded || data.refunded));
-        const refundNote = wasRefunded ? ' (Your Starter Pack credit was automatically refunded.)' : '';
-        showEvalError(((data && data.error) || 'Could not evaluate answer script right now.') + refundNote);
+        const wasRefunded = Boolean(data && (data.refunded || data.creditRefunded));
+        showEvalError(
+          (data && data.error) || 'Could not evaluate answer script right now.',
+          {
+            refunded: wasRefunded,
+            billingSource: (data && data.billingSource) || 'free',
+            scrollIntoView: true
+          }
+        );
         return;
       }
 
       if (!data || !data.evaluation) {
-        showEvalError('Received an empty evaluation response. Please try again.');
+        showEvalError('Received an empty evaluation response. Please try again.', { scrollIntoView: true });
         return;
       }
 
@@ -2005,7 +2515,10 @@
       scrollReportCardIntoView();
       await hydrateEvaluatorWorkspace(true);
     } catch (_) {
-      showEvalError('Network error while uploading answer script. Please check your connection and try again.');
+      showEvalError(
+        'Network error while uploading answer script. Please check your connection and try again.',
+        { scrollIntoView: true }
+      );
     } finally {
       evalSubmitting = false;
       renderQuotaAndStarterPack();
@@ -2081,7 +2594,11 @@
     const subjSel = document.getElementById('evalSubjectSelect');
     if (subjSel) {
       subjSel.addEventListener('change', () => {
-        evalSubjectId = subjSel.value;
+        evalSubjectId = subjSel.value || 'auto';
+        if (qpMode === 'upload') {
+          userManuallyPickedUploadSubject = evalSubjectId !== 'auto';
+        }
+        renderSubjectHintNote();
         syncTopSwitcherLinks();
       });
     }
@@ -2091,14 +2608,24 @@
     if (modePodhaBtn) {
       modePodhaBtn.addEventListener('click', () => {
         qpMode = 'podha';
+        const chosen = podhaRecentPapers.find(p => p.id === selectedPodhaPaperId);
+        if (chosen) {
+          const matchedId = findSubjectIdByName(chosen.subject);
+          if (matchedId && matchedId !== 'auto') evalSubjectId = matchedId;
+        }
         renderQpModeTabs();
+        renderSubjectSelects();
         renderQuotaAndStarterPack();
       });
     }
     if (modeUploadBtn) {
       modeUploadBtn.addEventListener('click', () => {
         qpMode = 'upload';
+        if (!userManuallyPickedUploadSubject) {
+          evalSubjectId = 'auto';
+        }
         renderQpModeTabs();
+        renderSubjectSelects();
         renderQuotaAndStarterPack();
       });
     }
@@ -2109,40 +2636,54 @@
         selectedPodhaPaperId = podhaSel.value;
         const chosen = podhaRecentPapers.find(p => p.id === selectedPodhaPaperId);
         if (chosen) {
-          evalSubjectId = findSubjectIdByName(chosen.subject);
-          renderSubjectSelects();
+          const matchedId = findSubjectIdByName(chosen.subject);
+          if (matchedId && matchedId !== 'auto') {
+            evalSubjectId = matchedId;
+            renderSubjectSelects();
+          }
         }
         renderPodhaPapersDropdown();
         renderQuotaAndStarterPack();
       });
     }
 
-    // Mode B Question Paper upload
+    // Mode B Question Paper upload (up to 10 pages + hybrid digital text & diagram extraction)
     const qpInput = document.getElementById('evalQpFileInput');
     const qpStatus = document.getElementById('evalQpStatusText');
     const clearQpBtn = document.getElementById('evalClearQpBtn');
     if (qpInput) {
       qpInput.addEventListener('change', async () => {
         if (!qpInput.files || qpInput.files.length === 0) return;
-        if (qpStatus) qpStatus.textContent = 'Processing question paper on device...';
+        if (qpStatus) qpStatus.textContent = 'Processing question paper & diagrams on device...';
+        showEvalError('');
         try {
-          const res = await processReferenceFiles(qpInput.files, MAX_REF_PAGES);
+          const res = await processReferenceFiles(qpInput.files, MAX_QP_PAGES);
           uploadedQpFileName = res.fileName || '';
           uploadedQpText = res.text || '';
+          uploadedQpTextPageCount = Number(res.pageCount) || 0;
           uploadedQpPages = res.pages || [];
-          applyAdaptiveRecompressionIfNeeded();
-          if (res.mode === 'text' && qpStatus) {
-            qpStatus.textContent = `Extracted digital text from ${res.pageCount} PDF page(s).`;
+          qpTruncationMsg = res.truncationWarning || '';
+
+          qpDetectedSubjectHint = detectSubjectHintFromFilename(uploadedQpFileName);
+          if (!userManuallyPickedUploadSubject) {
+            evalSubjectId = 'auto';
           }
+
+          applyAdaptiveRecompressionIfNeeded();
+          renderSubjectSelects();
           renderReferenceThumbnails('qp');
           renderScriptThumbnails();
         } catch (err) {
           uploadedQpFileName = '';
           uploadedQpText = '';
+          uploadedQpTextPageCount = 0;
           uploadedQpPages = [];
+          qpTruncationMsg = '';
+          qpDetectedSubjectHint = '';
+          renderSubjectHintNote();
           renderReferenceThumbnails('qp');
           if (qpStatus) qpStatus.textContent = 'Upload failed.';
-          showEvalError((err && err.message) || 'Failed to read question paper file.');
+          showEvalError((err && err.message) || 'Failed to read question paper file.', { scrollIntoView: true });
         } finally {
           qpInput.value = '';
         }
@@ -2153,36 +2694,43 @@
       clearQpBtn.addEventListener('click', () => {
         uploadedQpFileName = '';
         uploadedQpText = '';
+        uploadedQpTextPageCount = 0;
         uploadedQpPages = [];
+        qpTruncationMsg = '';
+        qpDetectedSubjectHint = '';
         if (qpInput) qpInput.value = '';
+        renderSubjectHintNote();
         renderReferenceThumbnails('qp');
         renderQuotaAndStarterPack();
       });
     }
 
-    // Mode B Optional Answer Key upload
+    // Mode B Optional Answer Key upload (up to 8 pages + hybrid digital text & diagram extraction)
     const keyInput = document.getElementById('evalKeyFileInput');
     const keyStatus = document.getElementById('evalKeyStatusText');
     const clearKeyBtn = document.getElementById('evalClearKeyBtn');
     if (keyInput) {
       keyInput.addEventListener('change', async () => {
         if (!keyInput.files || keyInput.files.length === 0) return;
-        if (keyStatus) keyStatus.textContent = 'Processing answer key on device...';
+        if (keyStatus) keyStatus.textContent = 'Processing answer key & diagrams on device...';
+        showEvalError('');
         try {
-          const res = await processReferenceFiles(keyInput.files, MAX_REF_PAGES);
+          const res = await processReferenceFiles(keyInput.files, MAX_KEY_PAGES);
           uploadedKeyText = res.text || '';
+          uploadedKeyTextPageCount = Number(res.pageCount) || 0;
           uploadedKeyPages = res.pages || [];
+          keyTruncationMsg = res.truncationWarning || '';
+
           applyAdaptiveRecompressionIfNeeded();
-          if (res.mode === 'text' && keyStatus) {
-            keyStatus.textContent = `Extracted marking scheme text (${res.pageCount} page(s)).`;
-          }
           renderReferenceThumbnails('key');
           renderScriptThumbnails();
         } catch (err) {
           uploadedKeyText = '';
+          uploadedKeyTextPageCount = 0;
           uploadedKeyPages = [];
+          keyTruncationMsg = '';
           renderReferenceThumbnails('key');
-          showEvalError((err && err.message) || 'Failed to read answer key file.');
+          showEvalError((err && err.message) || 'Failed to read answer key file.', { scrollIntoView: true });
         } finally {
           keyInput.value = '';
         }
@@ -2191,13 +2739,15 @@
     if (clearKeyBtn) {
       clearKeyBtn.addEventListener('click', () => {
         uploadedKeyText = '';
+        uploadedKeyTextPageCount = 0;
         uploadedKeyPages = [];
+        keyTruncationMsg = '';
         if (keyInput) keyInput.value = '';
         renderReferenceThumbnails('key');
       });
     }
 
-    // Step 2 Handwritten Answer Script upload
+    // Step 2 Handwritten Answer Script upload (1 to 16 pages)
     const scriptInput = document.getElementById('evalScriptFileInput');
     if (scriptInput) {
       scriptInput.addEventListener('change', async () => {
@@ -2205,7 +2755,7 @@
         try {
           await appendScriptFiles(scriptInput.files);
         } catch (err) {
-          showEvalError((err && err.message) || 'Could not process answer script pages.');
+          showEvalError((err && err.message) || 'Could not process answer script pages.', { scrollIntoView: true });
         } finally {
           scriptInput.value = '';
         }
@@ -2216,6 +2766,7 @@
     if (clearScriptBtn) {
       clearScriptBtn.addEventListener('click', () => {
         scriptPages = [];
+        scriptTruncationMsg = '';
         renderScriptThumbnails();
         renderQuotaAndStarterPack();
       });
@@ -2253,6 +2804,7 @@
     const params = new URLSearchParams(window.location.search);
     if (params.get('subject')) {
       evalSubjectId = params.get('subject');
+      userManuallyPickedUploadSubject = evalSubjectId !== 'auto';
     }
     const paymentSuccess = params.get('payment') === 'success';
     if (paymentSuccess) {

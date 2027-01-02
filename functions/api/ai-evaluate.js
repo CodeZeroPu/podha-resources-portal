@@ -2,19 +2,22 @@
  * Cloudflare Pages Function: GET, POST & DELETE /api/ai-evaluate
  * Signed-in-exclusive CISCE Class X Handwritten Answer Script Evaluator & Test Analytics
  *
- * Security, Accuracy, Privacy & Quota Invariants:
+ * Security, Accuracy, Completeness & Quota Invariants:
  *  1. Strict Auth Gate: Requires server-verified Supabase Bearer JWT (/auth/v1/user).
  *  2. Zero Raw Image Storage: Handwritten images are evaluated in memory and NEVER persisted
  *     to Supabase or logged; only the compact structured JSON evaluation report is saved.
- *  3. Validate BEFORE Quota Consumption: MIME types, image counts (1..12 script pages, 0..4 ref pages),
- *     question-paper presence, and 5.5 MB combined base64 limit are checked BEFORE consume_ai_eval_quota.
- *  4. Deterministic Server-Side Reconciliation: Top-level scores, partial-script detection, Section A/B
- *     totals, mistake tallies, weak chapters, contradiction fixes, MCQ keyword guards, and zero-attempt
- *     rejection (422 + auto-refund) are computed 100% deterministically in JavaScript from questions[].
- *  5. Gemini Vision Model Priority & Config:
- *     - Ordered fallback chain: [env.GEMINI_EVAL_MODEL, env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']
- *     - generationConfig sends ONLY { responseMimeType: 'application/json', maxOutputTokens: 6144 }
- *       (zero temperature, topP, topK, or candidateCount).
+ *  3. Validate BEFORE Quota Consumption: MIME types, image counts (1..16 script pages, 0..10 QP pages,
+ *     0..8 answer key pages), question-paper presence, and 7.5 MB combined base64 limit are checked
+ *     BEFORE consume_ai_eval_quota.
+ *  4. Auto-Refund on BOTH Free & Paid Errors: Single-use deduction tokens ('eval_free' & 'eval')
+ *     automatically restore free daily slots or Starter Pack credits whenever Gemini fails, truncates
+ *     (finishReason === 'MAX_TOKENS'), or returns 422 (zero matching attempted answers), and finalize
+ *     after successful persistence into ai_script_evaluations.
+ *  5. Full 80-Mark Paper Completeness & Deterministic Reconciliation:
+ *     - Hybrid prompt attaches BOTH extracted questionPaperText AND questionPaperImages (diagram PDFs)
+ *     - Exhaustive coverage rule + pageCoverage receipt + subject auto-detection + Biology Q3+ Section B
+ *     - generationConfig sends ONLY { responseMimeType: 'application/json', maxOutputTokens: 16384 }
+ *       (zero temperature, topP, topK, or candidateCount) with MAX_TOKENS fallback retry.
  */
 
 import {
@@ -34,7 +37,7 @@ import {
 export const DAILY_EVAL_LIMIT = 2;
 export const GLOBAL_EVAL_LIMIT = 150;
 export const EVAL_COOLDOWN_SECONDS = 30;
-export const EVAL_MAX_OUTPUT_TOKENS = 6144;
+export const EVAL_MAX_OUTPUT_TOKENS = 16384;
 
 export const DEFAULT_EVAL_MODELS = Object.freeze([
   'gemini-3.8-flash',
@@ -42,16 +45,34 @@ export const DEFAULT_EVAL_MODELS = Object.freeze([
   'gemini-3.5-flash-lite'
 ]);
 
-export const MAX_SCRIPT_IMAGES = 12;
-export const MAX_REF_IMAGES = 4;
-export const MAX_TEXT_SOURCE_CHARS = 24000;
-export const MAX_COMBINED_BASE64_BYTES = Math.floor(5.5 * 1024 * 1024); // 5.5 MB combined base64 limit
-export const MAX_EVAL_REQUEST_BODY_CHARS = Math.floor(7.5 * 1024 * 1024);
+export const MAX_QP_IMAGES = 10;
+export const MAX_KEY_IMAGES = 8;
+export const MAX_REF_IMAGES = MAX_QP_IMAGES; // backwards-compatible export
+export const MAX_SCRIPT_IMAGES = 16;
+export const MAX_TEXT_SOURCE_CHARS = 32000;
+export const MAX_COMBINED_BASE64_BYTES = Math.floor(7.5 * 1024 * 1024); // 7.5 MB combined base64 limit
+export const MAX_EVAL_REQUEST_BODY_CHARS = Math.floor(9.8 * 1024 * 1024);
 
 export const ALLOWED_IMAGE_MIME_TYPES = Object.freeze([
   'image/jpeg',
   'image/png',
   'image/webp'
+]);
+
+export const CANONICAL_ICSE_SUBJECTS = Object.freeze([
+  'Physics',
+  'Chemistry',
+  'Biology',
+  'Mathematics',
+  'History & Civics',
+  'Geography',
+  'English Language',
+  'English Literature',
+  'Computer Applications',
+  'Commercial Studies',
+  'Economics',
+  'Hindi',
+  'Environmental Applications'
 ]);
 
 export const MISTAKE_TYPES = Object.freeze([
@@ -100,6 +121,44 @@ function roundTo1(num) {
   const n = Number(num);
   if (!Number.isFinite(n)) return 0;
   return Math.round(n * 10) / 10;
+}
+
+/**
+ * Maps raw subject strings or aliases to the canonical 13 ICSE Class X subject list.
+ * Returns null if unrecognizable or generic ('auto', 'ICSE', '<string>', etc.).
+ */
+export function resolveCanonicalIcseSubject(rawInput) {
+  const norm = cleanSingleLine(rawInput || '', 120)
+    .toLowerCase()
+    .replace(/[()[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!norm || norm === 'auto' || norm.startsWith('<string') || norm === 'icse' || norm === 'icse subject' || norm === 'unknown') {
+    return null;
+  }
+
+  for (const canonical of CANONICAL_ICSE_SUBJECTS) {
+    if (norm === canonical.toLowerCase()) {
+      return canonical;
+    }
+  }
+
+  if (/\bbiology\b|\bscience\s*paper\s*3\b|\bbio\b/.test(norm)) return 'Biology';
+  if (/\bphysics\b|\bscience\s*paper\s*1\b|\bphy\b/.test(norm)) return 'Physics';
+  if (/\bchemistry\b|\bscience\s*paper\s*2\b|\bchem\b/.test(norm)) return 'Chemistry';
+  if (/\bmathematics\b|\bmaths?\b/.test(norm)) return 'Mathematics';
+  if (/\bhistory\b|\bcivics\b|\bh\.?c\.?g\.?\s*paper\s*1\b/.test(norm)) return 'History & Civics';
+  if (/\bgeography\b|\bh\.?c\.?g\.?\s*paper\s*2\b|\bgeo\b/.test(norm)) return 'Geography';
+  if (/\bliterature\s+in\s+english\b|\benglish\s+literature\b|\benglish\s*paper\s*2\b|\bliterature\b/.test(norm)) return 'English Literature';
+  if (/\benglish\s+language\b|\benglish\s*paper\s*1\b|^english$/.test(norm)) return 'English Language';
+  if (/\bcomputer\s+applications?\b|\bcomputer\b|\bcta\b|\bjava\b/.test(norm)) return 'Computer Applications';
+  if (/\bcommercial\s+studies\b|\bcommercial\s+applications?\b/.test(norm)) return 'Commercial Studies';
+  if (/\beconomics\b|\beconomic\s+applications?\b/.test(norm)) return 'Economics';
+  if (/\bhindi\b|\bsecond\s+language\b|\b2nd\s+language\b/.test(norm)) return 'Hindi';
+  if (/\benvironmental\s+applications?\b|\benvironmental\s+science\b|\bevs\b|\beva\b/.test(norm)) return 'Environmental Applications';
+
+  return null;
 }
 
 /**
@@ -188,7 +247,8 @@ export function deriveEvaluationPaperTitle({
     /^actual\s+exam\s+title/i.test(cleanAi);
   if (!isPlaceholderAi) return cleanAi;
 
-  return `ICSE Class X ${cleanSingleLine(subject, 80) || 'Subject'} Script Check`;
+  const safeSubj = (!subject || subject.toLowerCase() === 'auto') ? 'Practice' : cleanSingleLine(subject, 80);
+  return `ICSE Class X ${safeSubj || 'Subject'} Script Check`;
 }
 
 function parseAndValidateImageArray(rawArr, label, minCount, maxCount) {
@@ -237,8 +297,15 @@ function parseAndValidateImageArray(rawArr, label, minCount, maxCount) {
       return { ok: false, error: `${label} page ${i + 1} contains invalid base64 image data.` };
     }
 
+    const rawPageNum = Number(item.pageNumber);
+    const pageNumber = Number.isInteger(rawPageNum) && rawPageNum >= 1 && rawPageNum <= 200
+      ? rawPageNum
+      : null;
+
     totalChars += rawB64.length;
-    images.push({ mimeType, data: rawB64 });
+    const entry = { mimeType, data: rawB64 };
+    if (pageNumber !== null) entry.pageNumber = pageNumber;
+    images.push(entry);
   }
 
   return { ok: true, images, base64Chars: totalChars };
@@ -249,9 +316,13 @@ export function validateAiEvaluateRequest(body) {
     return { ok: false, error: 'Request body must be a JSON object.' };
   }
 
-  const subject = cleanSingleLine(body.subject, 80);
-  if (subject.length < 2) {
-    return { ok: false, error: 'Please select a valid ICSE subject.' };
+  const rawSubjStr = cleanSingleLine(body.subject !== undefined && body.subject !== null ? body.subject : 'auto', 80);
+  let subject = 'auto';
+  if (rawSubjStr && rawSubjStr.toLowerCase() !== 'auto') {
+    if (rawSubjStr.length < 2) {
+      return { ok: false, error: 'Please select a valid ICSE subject or Auto-detect.' };
+    }
+    subject = rawSubjStr;
   }
 
   const paperTitle = cleanSingleLine(body.paperTitle || '', 220);
@@ -278,10 +349,10 @@ export function validateAiEvaluateRequest(body) {
   }
   const answerKeyText = cleanText(rawKeyText, MAX_TEXT_SOURCE_CHARS);
 
-  const qpImgs = parseAndValidateImageArray(body.questionPaperImages, 'question paper', 0, MAX_REF_IMAGES);
+  const qpImgs = parseAndValidateImageArray(body.questionPaperImages, 'question paper', 0, MAX_QP_IMAGES);
   if (!qpImgs.ok) return qpImgs;
 
-  const keyImgs = parseAndValidateImageArray(body.answerKeyImages, 'answer key', 0, MAX_REF_IMAGES);
+  const keyImgs = parseAndValidateImageArray(body.answerKeyImages, 'answer key', 0, MAX_KEY_IMAGES);
   if (!keyImgs.ok) return keyImgs;
 
   const scriptImgs = parseAndValidateImageArray(body.answerScriptImages, 'handwritten answer script', 1, MAX_SCRIPT_IMAGES);
@@ -303,7 +374,7 @@ export function validateAiEvaluateRequest(body) {
   if (combinedBase64Chars > MAX_COMBINED_BASE64_BYTES) {
     return {
       ok: false,
-      error: 'Combined uploaded images exceed the 5.5 MB limit. Remove extra pages or re-compress photos.'
+      error: 'Combined uploaded images exceed the 7.5 MB limit. Remove extra pages or re-compress photos.'
     };
   }
 
@@ -430,52 +501,73 @@ function serializeSourcePaperForEvaluator(paperJson) {
       }
     }
   }
-  return lines.join('\n').slice(0, 36000);
+  return lines.join('\n').slice(0, 38000);
 }
 
 /**
  * Builds multimodal Gemini prompt + inlineData parts.
- * Contains ZERO hardcoded example numbers/scores/titles and enforces solve-before-score field ordering.
+ *  - ZERO hardcoded example numbers/scores/titles
+ *  - Solve-before-score field ordering
+ *  - Exhaustive 80-mark subpart coverage + pageCoverage receipt + detectedSubject
+ *  - Hybrid support: includes BOTH questionPaperText AND questionPaperImages (and answerKeyText + answerKeyImages) when both exist
  */
 export function buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePaper = null) {
+  const isAutoSubject = !cleanInput.subject || cleanInput.subject.toLowerCase() === 'auto';
+  const subjectPromptLine = isAutoSubject
+    ? 'Auto-detect exact ICSE Class X subject from the Question Paper & Answer Script'
+    : cleanInput.subject;
+
   const effectiveTitle = deriveEvaluationPaperTitle({
     customTitle: cleanInput.paperTitle,
     sourcePaper: fetchedSourcePaper,
     questionPaperFileName: cleanInput.questionPaperFileName,
-    subject: cleanInput.subject
+    subject: isAutoSubject ? 'Practice' : cleanInput.subject
   });
+
+  const scriptCount = Array.isArray(cleanInput.answerScriptImages) ? cleanInput.answerScriptImages.length : 0;
 
   const promptLines = [
     "You are a Senior CISCE (ICSE Class X) Chief Examiner evaluating a student's handwritten answer script.",
     '',
-    `SUBJECT: ${cleanInput.subject}`,
+    `REQUESTED SUBJECT: ${subjectPromptLine}`,
+    `CANONICAL ICSE SUBJECTS: ${CANONICAL_ICSE_SUBJECTS.join(', ')}`,
     `REQUESTED PAPER LABEL: ${effectiveTitle}`,
-    `UPLOADED HANDWRITTEN SCRIPT PAGES: ${cleanInput.answerScriptImages.length}`,
+    `UPLOADED HANDWRITTEN SCRIPT PAGES: ${scriptCount} (Page 1 through Page ${scriptCount})`,
     '',
-    'STRICT INPUT SEPARATION & BOUNDARY RULES:',
-    '1. Content under QUESTION PAPER / ANSWER KEY is reference material ONLY (if a PoDha PDF contains a printed Marking Scheme, treat that printed marking scheme ONLY as the answer key, NEVER as student handwriting). Grade ONLY handwritten answers visibly present in the ANSWER SCRIPT PAGE images. NEVER invent answers for unuploaded pages or Section B if only Section A was uploaded.',
-    '2. Include in "questions" ONLY the questions/subparts visibly attempted on the uploaded handwritten answer script images (plus any individual subpart visibly left blank between attempted subparts on those same uploaded pages). Do NOT generate entries for unuploaded sections.',
-    '3. SOLVE-BEFORE-SCORE ORDERING: For every question, you MUST first transcribe the exact handwritten text into "studentAnswerTranscription", independently determine the true CISCE answer into "verifiedCorrectAnswer", and write "comparisonVerdict" BEFORE deciding "awardedMarks".',
-    '4. ANTI-MONOLOGUE RULE: NEVER output chain-of-thought or self-correction monologues inside "feedback" or "examinerSummary". FORBIDDEN phrases include "Wait", "Wait!", "Let\'s re-verify", "Actually", "On second thought", or writing "Incorrect" followed by "Awarding full mark". All verification happens in "verifiedCorrectAnswer" + "comparisonVerdict"; "feedback" must be final, authoritative, and 100% consistent with "awardedMarks".',
-    '5. MCQ GRADING RULE: For 1-mark MCQs ("isMcq": true or 1-mark objective choice), grading is strictly binary (0 or full mark, never half-marks). If the student wrote the correct option letter OR the exact correct final value/option text, award full marks. NEVER set "mistakeType" to "missing_keywords" and NEVER populate "missingKeywords" on an MCQ.',
-    '6. CISCE SCIENCE & MATHEMATICS ACCURACY REFERENCE RULES:',
+    'STRICT INPUT SEPARATION, EXHAUSTIVE COVERAGE & EXAMINER RULES:',
+    '1. STRICT INPUT SEPARATION: Content under QUESTION PAPER / ANSWER KEY is reference material ONLY (if a PoDha PDF contains a printed Marking Scheme, treat that printed marking scheme ONLY as the answer key, NEVER as student handwriting). Grade ONLY handwritten answers visibly present in the ANSWER SCRIPT PAGE images. NEVER invent answers for unuploaded pages or Section B if only Section A was uploaded.',
+    `2. EXHAUSTIVE COVERAGE RULE: You MUST emit one "questions[]" object for EVERY SINGLE attempted question and subpart visible across ALL uploaded answer script pages (Page 1 through Page ${scriptCount}). NEVER sample, skip, or summarize only a few questions. For full 80-mark ICSE papers, list every attempted subpart in Q1, Q2 (including I\u2013V subparts), and all attempted Section B questions (including hand-drawn diagrams). Keep each field ultra-concise (roughly 10\u201314 words max) for correct 1-mark items so 55+ subparts fit comfortably inside the JSON response; reserve detailed step feedback for partial and incorrect items.`,
+    `3. PAGE COVERAGE RECEIPT: Populate "pageCoverage" with one entry per uploaded answer script page (1..${scriptCount}) recording whether handwriting on that page was readable, every question/subpart label found on that page, and a brief legibility/diagram note.`,
+    '4. SOLVE-BEFORE-SCORE ORDERING: For every question, you MUST first transcribe the exact handwritten text into "studentAnswerTranscription", independently determine the true CISCE answer into "verifiedCorrectAnswer" (using both reference text and attached diagram images), and write "comparisonVerdict" BEFORE deciding "awardedMarks".',
+    '5. ANTI-MONOLOGUE RULE: NEVER output chain-of-thought or self-correction monologues inside "feedback" or "examinerSummary". FORBIDDEN phrases include "Wait", "Wait!", "Let\'s re-verify", "Actually", "On second thought", or writing "Incorrect" followed by "Awarding full mark". All verification happens in "verifiedCorrectAnswer" + "comparisonVerdict"; "feedback" must be final, authoritative, and 100% consistent with "awardedMarks".',
+    '6. MCQ GRADING RULE: For 1-mark MCQs ("isMcq": true or 1-mark objective choice), grading is strictly binary (0 or full mark, never half-marks). If the student wrote the correct option letter OR the exact correct final value/option text, award full marks. NEVER set "mistakeType" to "missing_keywords" and NEVER populate "missingKeywords" on an MCQ.',
+    '7. CISCE SCIENCE, BIOLOGY & MATHEMATICS ACCURACY REFERENCE RULES:',
+    '   - Match the exact Section printed on the Question Paper (e.g., ICSE Biology Section A is Q1\u2013Q2 and Section B starts at Q3; Physics/Chemistry Section A is Q1\u2013Q3 and Section B starts at Q4).',
     '   - Reflection vs. refraction at normal incidence (i = 0\u00B0): plane-mirror reflection reverses the ray (\u03B4 = 180\u00B0), whereas refraction at normal incidence passes undeviated (\u03B4 = 0\u00B0).',
     '   - Lens power: P = 1 / f(m) (+ for convex/converging, - for concave/diverging); e.g., P = +2.5 D => f = +0.4 m = +40 cm.',
-    '   - Award step marks fairly on 2-4 mark structured questions (correct formula + substitution + final answer with SI unit); check mandatory CISCE definition keywords ONLY on theory/definition questions (NOT MCQs).',
+    '   - Award step marks fairly on 2-4 mark structured questions and diagram questions (neat proportions, required labels/arrows, correct formula + substitution + SI unit); check mandatory CISCE definition keywords ONLY on theory/definition questions (NOT MCQs).',
     '   - Use clean Unicode scientific notation (H\u2082O, Cu\u00B2\u207A, SO\u2084\u00B2\u207B, x\u00B2, kg m\u00B2 s\u207B\u00B2, \u00B0C, \u03A9, \u2192, \u21CC, \u03BC / n) \u2014 never raw ASCII underscores like n_water or raw LaTeX backslashes.',
-    '7. HONEST HANDWRITING READABILITY: Set "readabilityConfidence" to "high", "medium", or "low". If a handwritten line is genuinely illegible or sideways/cut off, state that honestly rather than guessing.',
     '',
     'OUTPUT CONTRACT \u2014 Return ONLY a single valid JSON object matching these exact keys and abstract types (no markdown fences, no extra top-level score totals):',
     '{',
     '  "paperTitle": "<string: actual exam title from QP or user input>",',
+    '  "detectedSubject": "<string: exact ICSE Class X subject identified from the question paper / script>",',
     '  "subject": "<string>",',
     '  "paperMaxMarks": "<number: total max marks printed on the question paper, or sum of graded questions if unknown>",',
     '  "readabilityConfidence": "high | medium | low",',
     '  "examinerSummary": "<string: 2-3 concise sentences referring ONLY to sections/questions actually present on the uploaded answer pages>",',
     '  "repeatedPatterns": ["<string: 0-4 concrete patterns actually observed across wrong/partial questions>"],',
+    '  "pageCoverage": [',
+    '    {',
+    '      "pageNumber": "<integer>",',
+    '      "readable": "<boolean>",',
+    '      "questionsFound": ["<string>"],',
+    '      "note": "<string>"',
+    '    }',
+    '  ],',
     '  "questions": [',
     '    {',
-    '      "questionNumber": "<string: e.g. Q1 (i), Q2 (a)>",',
+    '      "questionNumber": "<string: e.g. Q1 (i), Q2 I (a), Q3 (ii)>",',
     '      "section": "Section A | Section B",',
     '      "chapter": "<string: exact ICSE Class X chapter name>",',
     '      "isMcq": "<boolean>",',
@@ -502,6 +594,7 @@ export function buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePape
     );
   }
 
+  // HYBRID SUPPORT: Include extracted text AND attached QP/Key page/diagram images whenever both are provided!
   if (cleanInput.questionPaperText) {
     promptLines.push(
       '',
@@ -520,33 +613,55 @@ export function buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePape
 
   const parts = [{ text: promptLines.join('\n') }];
 
-  cleanInput.questionPaperImages.forEach((img, idx) => {
-    parts.push({ text: `QUESTION PAPER REFERENCE IMAGE (NOT STUDENT HANDWRITING) \u2014 Page ${idx + 1} of ${cleanInput.questionPaperImages.length}:` });
+  const qpImages = Array.isArray(cleanInput.questionPaperImages) ? cleanInput.questionPaperImages : [];
+  qpImages.forEach((img, idx) => {
+    const srcPageNote = img.pageNumber ? ` (PDF Page ${img.pageNumber})` : '';
+    parts.push({
+      text: `Question Paper Page / Diagram Image ${idx + 1} of ${qpImages.length}${srcPageNote} (REFERENCE ONLY \u2014 NOT STUDENT HANDWRITING):`
+    });
     parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
   });
 
-  cleanInput.answerKeyImages.forEach((img, idx) => {
-    parts.push({ text: `ANSWER KEY / MARKING SCHEME REFERENCE IMAGE (NOT STUDENT HANDWRITING) \u2014 Page ${idx + 1} of ${cleanInput.answerKeyImages.length}:` });
+  const keyImages = Array.isArray(cleanInput.answerKeyImages) ? cleanInput.answerKeyImages : [];
+  keyImages.forEach((img, idx) => {
+    const srcPageNote = img.pageNumber ? ` (PDF Page ${img.pageNumber})` : '';
+    parts.push({
+      text: `Official Answer Key / Diagram Image ${idx + 1} of ${keyImages.length}${srcPageNote} (REFERENCE ONLY \u2014 NOT STUDENT HANDWRITING):`
+    });
     parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
   });
 
-  cleanInput.answerScriptImages.forEach((img, idx) => {
-    parts.push({ text: `ANSWER SCRIPT PAGE (GRADE ONLY HANDWRITING VISIBLE HERE) \u2014 Page ${idx + 1} of ${cleanInput.answerScriptImages.length}:` });
+  const scriptImages = Array.isArray(cleanInput.answerScriptImages) ? cleanInput.answerScriptImages : [];
+  scriptImages.forEach((img, idx) => {
+    parts.push({
+      text: `ANSWER SCRIPT PAGE ${idx + 1} of ${scriptImages.length} (GRADE ONLY HANDWRITING & STUDENT DIAGRAMS VISIBLE HERE):`
+    });
     parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
   });
 
   return parts;
 }
 
-function normalizeQuestionSection(rawSection, questionNumber) {
+/**
+ * Preserves any valid 'Section A' or 'Section B' returned by Gemini.
+ * Only infers from questionNumber when rawSection is missing/placeholder:
+ *  - Biology: Q1-Q2 -> Section A, Q3+ -> Section B
+ *  - Other subjects: Q1-Q3 -> Section A, Q4+ -> Section B
+ */
+export function normalizeQuestionSection(rawSection, questionNumber, resolvedSubject = '') {
   const secStr = cleanSingleLine(rawSection || '', 40);
-  if (/\bsection\s*b\b|\bsec\.?\s*b\b|^b$/i.test(secStr)) return 'Section B';
-  if (/\bsection\s*a\b|\bsec\.?\s*a\b|^a$/i.test(secStr)) return 'Section A';
+  // Ignore unreplaced schema placeholder "Section A | Section B"
+  if (!/section\s*a\s*\|\s*section\s*b/i.test(secStr)) {
+    if (/\bsection\s*b\b|\bsec\.?\s*b\b|\bpart\s*ii\b|^b$/i.test(secStr)) return 'Section B';
+    if (/\bsection\s*a\b|\bsec\.?\s*a\b|\bpart\s*i\b|^a$/i.test(secStr)) return 'Section A';
+  }
 
   const qMatch = String(questionNumber || '').match(/(?:^|\b)(?:Q(?:uestion)?\s*)?(\d+)/i);
   if (qMatch) {
     const qNum = parseInt(qMatch[1], 10);
-    if (Number.isFinite(qNum) && qNum >= 5) return 'Section B';
+    const isBiology = /\bbiology\b/i.test(String(resolvedSubject || ''));
+    const secBStart = isBiology ? 3 : 4;
+    if (Number.isFinite(qNum) && qNum >= secBStart) return 'Section B';
   }
   return 'Section A';
 }
@@ -583,7 +698,6 @@ function doesMcqTranscriptionMatchVerified(transcription, verified) {
   }
   if (stu.normValue.length >= 2 && ver.normValue.length >= 2) {
     if (stu.normValue === ver.normValue) return true;
-    // Handle e.g. "+40 cm" vs "+40 cm (convex)" where verified starts with exact value followed by explanation
     if (
       stu.normValue.length >= 3 &&
       (ver.normValue.startsWith(`${stu.normValue} (`) || ver.normValue.startsWith(`${stu.normValue};`) || ver.normValue.startsWith(`${stu.normValue},`))
@@ -598,7 +712,6 @@ function hasPositiveContradictionOverride(rawFeedback, rawVerdict) {
   const combined = `${rawVerdict || ''} ${rawFeedback || ''}`.trim();
   if (!combined) return false;
 
-  // Explicit "Awarding full mark" / "Award full marks" without preceding negation
   if (
     /\b(?:award(?:ing)?\s+full\s+marks?|deserves?\s+full\s+marks?)\b/i.test(combined) &&
     !/\b(?:not|cannot|can't|never|don't|do\s+not)\s+award(?:ing)?\s+full\s+marks?\b/i.test(combined)
@@ -606,7 +719,6 @@ function hasPositiveContradictionOverride(rawFeedback, rawVerdict) {
     return true;
   }
 
-  // Final verdict/sentence explicitly states student's answer is correct / matches correct answer
   const match = combined.match(
     /\b(?:student(?:'s)?\s+answer(?:ed)?\b[^.!?\n]{0,70}\bis\s+correct|answer\s+is\s+correct|matches\s+(?:the\s+)?(?:verified\s+)?correct\s+answer|which\s+is\s+correct)\b/i
   );
@@ -616,12 +728,103 @@ function hasPositiveContradictionOverride(rawFeedback, rawVerdict) {
   if (/\b(?:not\s+correct|is\s+incorrect|however\b[^.]*\bincorrect|but\b[^.]*\bincorrect)\b/i.test(tailAfterMatch)) {
     return false;
   }
-  // Ensure the match itself wasn't negated right before it (e.g. "not the case that answer is correct")
   const prefixBeforeMatch = combined.slice(Math.max(0, (match.index || 0) - 20), match.index || 0);
   if (/\b(?:not|never|isn't)\s*$/i.test(prefixBeforeMatch)) {
     return false;
   }
   return true;
+}
+
+function normalizePageCoverageAndWarning(rawPageCoverage, uploadedPagesCount, attemptedQuestions, readabilityConfidence) {
+  const capCount = Math.max(1, Math.min(MAX_SCRIPT_IMAGES, Math.floor(Number(uploadedPagesCount) || 1)));
+  const hasExplicitRawCoverage = Array.isArray(rawPageCoverage) && rawPageCoverage.length > 0;
+  const pageMap = new Map();
+
+  if (hasExplicitRawCoverage) {
+    for (let i = 0; i < rawPageCoverage.length; i++) {
+      const item = rawPageCoverage[i];
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      let pNum = parseInt(item.pageNumber, 10);
+      if (!Number.isInteger(pNum) || pNum < 1) pNum = i + 1;
+      if (pNum > capCount || pageMap.has(pNum)) continue;
+
+      const readable = typeof item.readable === 'boolean'
+        ? item.readable
+        : String(item.readable || '').toLowerCase() !== 'false';
+
+      const questionsFound = Array.isArray(item.questionsFound)
+        ? item.questionsFound
+            .filter(q => typeof q === 'string')
+            .map(q => cleanSingleLine(q, 48))
+            .filter(q => q && !/^<string/i.test(q))
+            .slice(0, 35)
+        : [];
+
+      let note = cleanChainOfThoughtAndNotation(cleanSingleLine(item.note || '', 180), 180);
+      if (/^<string/i.test(note)) note = '';
+
+      pageMap.set(pNum, {
+        pageNumber: pNum,
+        readable,
+        questionsFound,
+        note: note || (readable && questionsFound.length > 0 ? 'Handwriting read clearly.' : 'Low legibility or no matching answers detected.')
+      });
+    }
+
+    for (let p = 1; p <= capCount; p++) {
+      if (!pageMap.has(p)) {
+        pageMap.set(p, {
+          pageNumber: p,
+          readable: false,
+          questionsFound: [],
+          note: 'Page omitted from scan summary; verify orientation and legibility.'
+        });
+      }
+    }
+  } else if (capCount === 1) {
+    pageMap.set(1, {
+      pageNumber: 1,
+      readable: readabilityConfidence !== 'low',
+      questionsFound: attemptedQuestions.slice(0, 35).map(q => q.questionNumber),
+      note: readabilityConfidence === 'low' ? 'Low handwriting readability reported.' : 'Handwriting read clearly.'
+    });
+  } else {
+    // Multi-page upload where model omitted pageCoverage array
+    for (let p = 1; p <= capCount; p++) {
+      pageMap.set(p, {
+        pageNumber: p,
+        readable: readabilityConfidence !== 'low',
+        questionsFound: p === 1 ? attemptedQuestions.slice(0, 35).map(q => q.questionNumber) : [],
+        note: p === 1
+          ? 'Combined questions extracted.'
+          : 'Per-page breakdown not returned; verify all questions on this page appear below.'
+      });
+    }
+  }
+
+  const pageCoverage = Array.from(pageMap.values()).sort((a, b) => a.pageNumber - b.pageNumber);
+
+  const warningParts = [];
+  if (capCount >= 4 && attemptedQuestions.length <= 5) {
+    warningParts.push(
+      `Only ${attemptedQuestions.length} attempted question${attemptedQuestions.length === 1 ? '' : 's'} extracted across ${capCount} uploaded pages.`
+    );
+  }
+
+  const flaggedPages = pageCoverage.filter(pg => {
+    if (pg.readable === false) return true;
+    if ((hasExplicitRawCoverage || capCount >= 4) && pg.questionsFound.length === 0) return true;
+    return false;
+  });
+  if (flaggedPages.length > 0) {
+    const labels = flaggedPages.map(pg => `P${pg.pageNumber}`).join(', ');
+    warningParts.push(
+      `Check ${labels} for sideways orientation (\u21BB), blur, or blank/unmatched content.`
+    );
+  }
+
+  const coverageWarning = warningParts.length > 0 ? warningParts.join(' ') : null;
+  return { pageCoverage, coverageWarning };
 }
 
 function buildDeterministicExaminerSummary({
@@ -666,10 +869,13 @@ function buildDeterministicExaminerSummary({
 
 /**
  * Pure, deterministic server-side reconciliation engine:
+ *  - Resolves canonical ICSE subject (supporting 'auto' & custom-upload subject mismatch auto-correction)
+ *  - Preserves Gemini Section A/B tags while inferring missing tags with Biology Q3+ Section B awareness
  *  - Reconciles per-question marks, contradictions, MCQ rules, and chain-of-thought leaks
  *  - Rejects zero-attempt / unreadable scripts (zeroAttempted: true -> HTTP 422)
+ *  - Normalizes pageCoverage receipt & coverageWarning
  *  - Computes top-level totals, partial-script metadata, Section A/B stats, mistake counts,
- *    and weak chapters 100% deterministically from attempted questions[] (NEVER trusting LLM totals).
+ *    and weak chapters 100% deterministically from attempted questions[].
  */
 export function reconcileEvaluationReport(rawAiJson, context = {}) {
   if (!rawAiJson || typeof rawAiJson !== 'object' || Array.isArray(rawAiJson)) {
@@ -680,7 +886,7 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
     return { ok: false, code: 'INVALID_AI_SCHEMA', error: 'Evaluation must contain a questions array.' };
   }
 
-  if (rawAiJson.questions.length > 100) {
+  if (rawAiJson.questions.length > 160) {
     return { ok: false, code: 'INVALID_AI_SCHEMA', error: 'Evaluation exceeds maximum supported question count.' };
   }
 
@@ -694,10 +900,47 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
     };
   }
 
-  const subject = cleanSingleLine(
-    context.fallbackSubject || rawAiJson.subject || 'ICSE Subject',
-    100
+  // 1. Subject Auto-Detection & Mismatch Resolution
+  const hasSourcePaper = Boolean(context.hasSourcePaper || context.sourcePaper);
+  const submittedRaw = cleanSingleLine(
+    context.submittedSubject !== undefined ? context.submittedSubject : (context.fallbackSubject || ''),
+    80
   );
+  const isAutoRequested = !submittedRaw || submittedRaw.toLowerCase() === 'auto';
+  const submittedCanonical = isAutoRequested ? null : resolveCanonicalIcseSubject(submittedRaw);
+
+  const detectedCanonical =
+    resolveCanonicalIcseSubject(rawAiJson.detectedSubject) ||
+    resolveCanonicalIcseSubject(rawAiJson.subject);
+  const sourceCanonical = context.sourcePaper && context.sourcePaper.subject
+    ? resolveCanonicalIcseSubject(context.sourcePaper.subject)
+    : null;
+
+  let subject = 'ICSE Subject';
+  let selectedSubjectMismatch = false;
+  let originalSelectedSubject = null;
+
+  if (hasSourcePaper) {
+    subject =
+      sourceCanonical ||
+      cleanSingleLine(context.sourcePaper && context.sourcePaper.subject, 80) ||
+      submittedCanonical ||
+      detectedCanonical ||
+      'ICSE Subject';
+  } else if (isAutoRequested) {
+    const cleanAiSubj = cleanSingleLine(rawAiJson.detectedSubject || rawAiJson.subject || '', 80);
+    const validRawSubj = cleanAiSubj && !/^<string/i.test(cleanAiSubj) ? cleanAiSubj : '';
+    subject = detectedCanonical || validRawSubj || 'ICSE Subject';
+  } else if (detectedCanonical && detectedCanonical.toLowerCase() !== (submittedCanonical || submittedRaw).toLowerCase()) {
+    subject = detectedCanonical;
+    selectedSubjectMismatch = true;
+    originalSelectedSubject = submittedCanonical || submittedRaw;
+  } else {
+    subject = submittedCanonical || submittedRaw || detectedCanonical || 'ICSE Subject';
+  }
+
+  const detectedSubject = detectedCanonical || subject;
+
   const paperTitle = deriveEvaluationPaperTitle({
     customTitle: context.customTitle || context.fallbackTitle || '',
     sourcePaper: context.sourcePaper || null,
@@ -724,8 +967,9 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
     const maxMarks = Math.min(20, Math.max(0.5, roundHalf(rawMaxNum)));
 
     const questionNumber = cleanSingleLine(rq.questionNumber || `Q${i + 1}`, 40);
-    const section = normalizeQuestionSection(rq.section, questionNumber);
-    const chapter = cleanSingleLine(rq.chapter || subject, 120) || subject;
+    const section = normalizeQuestionSection(rq.section, questionNumber, subject);
+    const rawChapterClean = cleanSingleLine(rq.chapter || '', 120);
+    const chapter = (rawChapterClean && !/^<string/i.test(rawChapterClean)) ? rawChapterClean : subject;
     const isMcq = Boolean(rq.isMcq) || (/^Q(?:uestion)?\s*1\s*\(/i.test(questionNumber) && maxMarks === 1);
 
     const rawTranscriptionInput = cleanText(
@@ -803,7 +1047,7 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
       ? rq.missingKeywords
           .filter(k => typeof k === 'string')
           .map(k => cleanChainOfThoughtAndNotation(cleanSingleLine(k, 80), 80))
-          .filter(Boolean)
+          .filter(k => k && !/^<string/i.test(k))
           .slice(0, 8)
       : [];
 
@@ -880,7 +1124,26 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
     };
   }
 
-  // 3. Deterministic Aggregates & Partial-Script Mode (strictly from attemptedQuestions)
+  // 3. Page Coverage Receipt & Sparse/Unreadable Warning
+  const uploadedPagesCount = Math.max(
+    1,
+    Math.min(
+      MAX_SCRIPT_IMAGES,
+      Math.floor(
+        Number(context.uploadedPagesCount) ||
+        (Array.isArray(rawAiJson.pageCoverage) && rawAiJson.pageCoverage.length) ||
+        1
+      )
+    )
+  );
+  const { pageCoverage, coverageWarning } = normalizePageCoverageAndWarning(
+    rawAiJson.pageCoverage,
+    uploadedPagesCount,
+    attemptedQuestions,
+    readabilityConfidence
+  );
+
+  // 4. Deterministic Aggregates & Partial-Script Mode (strictly from attemptedQuestions)
   const awardedMarks = roundHalf(attemptedQuestions.reduce((sum, q) => sum + q.awardedMarks, 0));
   const attemptedMaxMarks = roundHalf(attemptedQuestions.reduce((sum, q) => sum + q.maxMarks, 0));
 
@@ -900,7 +1163,6 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
     ? roundTo1(Math.min(100, Math.max(0, (awardedMarks / paperMaxMarks) * 100)))
     : attemptedPercentage;
 
-  // Ensure DB max_marks >= awarded_marks while reflecting partial vs full paper accurately
   const effectiveFullMax = Math.max(paperMaxMarks, attemptedMaxMarks);
   const maxMarks = isPartialScript ? attemptedMaxMarks : effectiveFullMax;
   const percentage = isPartialScript
@@ -940,7 +1202,6 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
     sectionB: buildSectionStat('Section B')
   };
 
-  // Mistake tally strictly over attempted questions with status 'incorrect' or 'partial'
   const mistakeBreakdown = {};
   for (const key of MISTAKE_TYPES) {
     mistakeBreakdown[key] = 0;
@@ -951,7 +1212,6 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
     }
   }
 
-  // Weak chapters strictly ranked by (marksLost desc, questionCount desc) across attempted questions where awardedMarks < maxMarks
   const weakChapterMap = new Map();
   for (const q of attemptedQuestions) {
     const lost = roundHalf(q.maxMarks - q.awardedMarks);
@@ -975,7 +1235,6 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
     .slice(0, 6)
     .map(item => item.chapter);
 
-  // Sanitize repeatedPatterns (drop if no marks were lost, or if pattern hallucinates an unattempted section)
   let repeatedPatterns = [];
   if (weakChapters.length > 0 && Array.isArray(rawAiJson.repeatedPatterns)) {
     repeatedPatterns = rawAiJson.repeatedPatterns
@@ -990,7 +1249,6 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
       .slice(0, 4);
   }
 
-  // Examiner Summary Consistency Guard
   let examinerSummary = cleanChainOfThoughtAndNotation(rawAiJson.examinerSummary || '', 1100);
   const mentionsUnattemptedSecB =
     sectionBreakdown.sectionB.attemptedCount === 0 && /\bsection\s*b\b/i.test(examinerSummary);
@@ -1023,6 +1281,9 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
     evaluation: {
       paperTitle,
       subject,
+      detectedSubject,
+      selectedSubjectMismatch,
+      originalSelectedSubject,
       maxMarks,
       awardedMarks,
       percentage,
@@ -1032,6 +1293,9 @@ export function reconcileEvaluationReport(rawAiJson, context = {}) {
       attemptedPercentage,
       fullPaperPercentage,
       readabilityConfidence,
+      uploadedPagesCount,
+      pageCoverage,
+      coverageWarning,
       examinerSummary,
       sectionBreakdown,
       mistakeBreakdown,
@@ -1060,7 +1324,6 @@ export function computeEvaluationAnalytics(evaluationsDesc = []) {
     };
   }
 
-  // Sort chronological (oldest -> newest) for trend line & earliest-to-latest delta
   const chronological = [...list].sort((a, b) => {
     const ta = Date.parse(a.createdAt || a.created_at || '') || 0;
     const tb = Date.parse(b.createdAt || b.created_at || '') || 0;
@@ -1190,6 +1453,31 @@ async function fetchReadOnlyEvalQuota(accessToken, sbConfig, fetchImpl) {
     return normalizeEvalQuotaPayload(data);
   } catch {
     return normalizeEvalQuotaPayload(null);
+  }
+}
+
+async function refreshEvalQuotaBestEffort(fallbackQuota, accessToken, sbConfig, fetchImpl) {
+  try {
+    const res = await fetchImpl(`${sbConfig.supabaseUrl}/rest/v1/rpc/get_ai_eval_quota`, {
+      method: 'POST',
+      headers: {
+        apikey: sbConfig.supabaseAnonKey,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({
+        p_daily_limit: DAILY_EVAL_LIMIT,
+        p_global_limit: GLOBAL_EVAL_LIMIT,
+        p_cooldown_seconds: EVAL_COOLDOWN_SECONDS
+      })
+    });
+    if (!res.ok) return fallbackQuota;
+    const data = await res.json().catch(() => null);
+    if (!data || typeof data !== 'object') return fallbackQuota;
+    return normalizeEvalQuotaPayload(data);
+  } catch {
+    return fallbackQuota;
   }
 }
 
@@ -1327,7 +1615,7 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
   const models = resolveEvaluatorModelChain(env);
   const parts = buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePaper);
 
-  // CRITICAL: Send ONLY responseMimeType & maxOutputTokens: 6144 (NO temperature/topP/topK/candidateCount)
+  // CRITICAL: Send ONLY responseMimeType & maxOutputTokens: 16384 (NO temperature/topP/topK/candidateCount)
   const requestPayload = {
     contents: [
       {
@@ -1343,6 +1631,7 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
 
   let lastStatus = 0;
   let lastReason = '';
+  let lastErrorCode = '';
 
   for (let idx = 0; idx < models.length; idx++) {
     const model = models[idx];
@@ -1362,6 +1651,7 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
       });
     } catch (netErr) {
       lastStatus = 503;
+      lastErrorCode = 'GEMINI_NETWORK_ERROR';
       lastReason = sanitizeErrorMessage((netErr && netErr.message) || 'Network error');
       if (idx < models.length - 1) continue;
       break;
@@ -1369,6 +1659,7 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
 
     if (res.status === 404 || res.status === 503) {
       lastStatus = res.status;
+      lastErrorCode = 'GEMINI_MODELS_EXHAUSTED';
       lastReason = `Model ${model} unavailable (${res.status})`;
       if (idx < models.length - 1) continue;
       break;
@@ -1385,13 +1676,15 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
     }
 
     const data = await res.json().catch(() => null);
+    const candidate = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+    const finishReason = candidate && typeof candidate.finishReason === 'string'
+      ? candidate.finishReason.trim().toUpperCase()
+      : '';
     const candParts =
-      data &&
-      Array.isArray(data.candidates) &&
-      data.candidates[0] &&
-      data.candidates[0].content &&
-      Array.isArray(data.candidates[0].content.parts)
-        ? data.candidates[0].content.parts
+      candidate &&
+      candidate.content &&
+      Array.isArray(candidate.content.parts)
+        ? candidate.content.parts
         : [];
 
     const combinedText = candParts
@@ -1399,19 +1692,38 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
       .join('')
       .trim();
 
+    // Explicit MAX_TOKENS / JSON truncation detection -> retry next fallback model before returning 502 & refunding
+    if (finishReason === 'MAX_TOKENS') {
+      lastStatus = 502;
+      lastErrorCode = 'MAX_TOKENS_TRUNCATED';
+      lastReason = `Model ${model} truncated output at MAX_TOKENS`;
+      if (idx < models.length - 1) continue;
+      const truncErr = new Error('The AI response was truncated on this large script. Please try evaluating in 2 batches or retry.');
+      truncErr.code = 'MAX_TOKENS_TRUNCATED';
+      truncErr.statusCode = 502;
+      throw truncErr;
+    }
+
     const parsedJson = extractJsonFromModelText(combinedText);
     if (!parsedJson) {
-      const err = new Error('AI evaluation output could not be parsed as JSON.');
-      err.code = 'INVALID_AI_JSON';
-      err.statusCode = 502;
-      throw err;
+      lastStatus = 502;
+      lastErrorCode = 'INVALID_AI_JSON';
+      lastReason = `Model ${model} returned truncated or non-JSON output`;
+      if (idx < models.length - 1) continue;
+      const parseErr = new Error('AI evaluation output was truncated or malformed JSON.');
+      parseErr.code = 'INVALID_AI_JSON';
+      parseErr.statusCode = 502;
+      throw parseErr;
     }
 
     const reconciled = reconcileEvaluationReport(parsedJson, {
+      submittedSubject: cleanInput.subject,
       fallbackSubject: cleanInput.subject,
+      hasSourcePaper: Boolean(cleanInput.sourcePaperId || fetchedSourcePaper),
       customTitle: cleanInput.paperTitle,
       sourcePaper: fetchedSourcePaper,
-      questionPaperFileName: cleanInput.questionPaperFileName
+      questionPaperFileName: cleanInput.questionPaperFileName,
+      uploadedPagesCount: Array.isArray(cleanInput.answerScriptImages) ? cleanInput.answerScriptImages.length : 1
     });
 
     if (!reconciled.ok) {
@@ -1431,8 +1743,8 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
   const exhaustedErr = new Error(
     sanitizeErrorMessage(lastReason || `All Gemini fallback models failed (last status ${lastStatus || 503}).`)
   );
-  exhaustedErr.code = 'GEMINI_MODELS_EXHAUSTED';
-  exhaustedErr.statusCode = 503;
+  exhaustedErr.code = lastErrorCode || 'GEMINI_MODELS_EXHAUSTED';
+  exhaustedErr.statusCode = lastStatus === 502 ? 502 : 503;
   throw exhaustedErr;
 }
 
@@ -1535,7 +1847,7 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
 
   if (rawText.length > MAX_EVAL_REQUEST_BODY_CHARS) {
     return jsonResponse(
-      { error: 'Combined image payload exceeds the 5.5 MB limit. Please compress or upload fewer pages.' },
+      { error: 'Combined image payload exceeds the 7.5 MB limit. Please compress or upload fewer pages.' },
       400
     );
   }
@@ -1577,7 +1889,7 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
     );
   }
 
-  // 5. Consume free daily quota or paid Starter Pack eval_credit atomically
+  // 5. Consume free daily quota or paid Starter Pack eval_credit atomically (returns single-use deductionId for BOTH)
   let quotaResult;
   try {
     quotaResult = await consumeEvalQuotaOrCredit(accessToken, sbConfig, fetchImpl);
@@ -1600,6 +1912,7 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
         reason: quotaResult.reason || 'quota_exceeded',
         retryAfterSeconds: quotaResult.retryAfterSeconds || 0,
         canBuyPack: quotaResult.reason !== 'cooldown' && !(quotaResult.retryAfterSeconds > 0),
+        billingSource: 'none',
         quota: quotaResult
       },
       429,
@@ -1610,7 +1923,7 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
   const billingSource = quotaResult.source === 'paid' ? 'paid' : 'free';
   const deductionId = quotaResult.deductionId || null;
 
-  // 6. Multimodal Gemini Evaluation + Zero-Attempt 422 Guard + Auto Refund if Paid Credit Call Fails
+  // 6. Multimodal Gemini Evaluation + Auto-Refund on ANY Error (BOTH 'free' & 'paid') + Refreshed Quota
   let evaluated;
   try {
     evaluated = await evaluateScriptWithGeminiFallback(
@@ -1621,21 +1934,42 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
       { billingSource }
     );
   } catch (evalErr) {
-    let creditRefunded = false;
-    if (billingSource === 'paid' && deductionId) {
-      creditRefunded = await refundPaidAiCredit(deductionId, accessToken, sbConfig, fetchImpl);
-      if (creditRefunded) {
-        quotaResult.evalCredits = (quotaResult.evalCredits || 0) + 1;
+    let refundOk = false;
+    if (deductionId) {
+      refundOk = await refundPaidAiCredit(deductionId, accessToken, sbConfig, fetchImpl);
+      if (refundOk) {
+        if (billingSource === 'paid') {
+          quotaResult = {
+            ...quotaResult,
+            allowed: true,
+            evalCredits: (quotaResult.evalCredits || 0) + 1,
+            retryAfterSeconds: 0
+          };
+        } else {
+          const nextUsed = Math.max(0, (quotaResult.used || 1) - 1);
+          const limit = quotaResult.limit || DAILY_EVAL_LIMIT;
+          quotaResult = {
+            ...quotaResult,
+            allowed: true,
+            used: nextUsed,
+            remaining: Math.min(limit, Math.max(0, limit - nextUsed)),
+            retryAfterSeconds: 0
+          };
+        }
       }
     }
+
+    // Best-effort live quota refresh from get_ai_eval_quota
+    quotaResult = await refreshEvalQuotaBestEffort(quotaResult, accessToken, sbConfig, fetchImpl);
 
     if (evalErr && evalErr.code === 'ZERO_ATTEMPTED_QUESTIONS') {
       return jsonResponse(
         {
           error: ZERO_ATTEMPTED_ERROR_MESSAGE,
           code: 'ZERO_ATTEMPTED_QUESTIONS',
-          refunded: creditRefunded,
-          creditRefunded,
+          refunded: Boolean(refundOk),
+          creditRefunded: Boolean(refundOk),
+          billingSource,
           quota: quotaResult
         },
         422
@@ -1643,24 +1977,24 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
     }
 
     const status = evalErr && Number.isInteger(evalErr.statusCode) ? evalErr.statusCode : 502;
-    const safeError =
-      evalErr && (evalErr.code === 'INVALID_AI_JSON' || evalErr.code === 'INVALID_AI_SCHEMA')
-        ? 'The AI returned an incomplete evaluation report. Please try evaluating again.'
-        : 'AI script evaluator is temporarily busy. Please try again in a moment.';
+    let safeError = 'AI script evaluator is temporarily busy. Please try again in a moment.';
+    if (evalErr && evalErr.code === 'MAX_TOKENS_TRUNCATED') {
+      safeError = 'The AI response hit the output length limit on this large script. Please retry or check Section A and Section B separately.';
+    } else if (evalErr && (evalErr.code === 'INVALID_AI_JSON' || evalErr.code === 'INVALID_AI_SCHEMA')) {
+      safeError = 'The AI returned an incomplete evaluation report. Please try evaluating again.';
+    }
+
     return jsonResponse(
       {
         error: safeError,
         code: (evalErr && evalErr.code) || 'EVALUATION_FAILED',
-        refunded: creditRefunded,
-        creditRefunded,
+        refunded: Boolean(refundOk),
+        creditRefunded: Boolean(refundOk),
+        billingSource,
         quota: quotaResult
       },
       status
     );
-  }
-
-  if (billingSource === 'paid' && deductionId) {
-    await finalizePaidAiCredit(deductionId, accessToken, sbConfig, fetchImpl);
   }
 
   const report = evaluated.evaluation;
@@ -1693,6 +2027,11 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
     );
   } catch {
     evaluationId = null;
+  }
+
+  // Finalize single-use deduction token after save completes (applies to BOTH 'eval_free' and 'eval')
+  if (deductionId) {
+    await finalizePaidAiCredit(deductionId, accessToken, sbConfig, fetchImpl);
   }
 
   return jsonResponse({

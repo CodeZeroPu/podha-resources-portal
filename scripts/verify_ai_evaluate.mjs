@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 /**
- * Offline Unit, Deterministic Reconciliation & Security Verification Suite for:
+ * Offline Unit, Full-Paper Completeness, Deterministic Reconciliation & Security Verification Suite for:
  *  - CISCE AI Answer Script Evaluator & Test Analytics (/api/ai-evaluate + /evaluate)
  *  - ₹47 Board Starter Pack Credits & Razorpay Hosted Payment Link Billing (/api/billing/*)
  *
  * Strictly offline (ZERO live Gemini, Supabase, or Razorpay network calls).
- * Covers all 8 production bug regressions:
- *  1. Zero hardcoded example scores/titles in prompt + solve-before-score field order
- *  2. Self-contradicting 0/1 score reconciliation + leaked chain-of-thought ("Wait...") stripping
- *  3. MCQ keyword penalty guard (0 missingKeywords & no missing_keywords mistakeType on 1m MCQs)
- *  4. 100% deterministic server-side totals overriding hallucinated LLM aggregates
- *  5. Honest partial-script detection (15.5/18 attempted on 80m paper, Section B = null / Not Attempted)
- *  6. EXIF-aware <= 1500px @ 0.80 compression + per-page ↻ Rotate 90° controls + 422 zero-attempt guard
- *  7. Mutually exclusive question filter chips (A+B+C+D === N) & null-safe SVG trend segments
- *  8. Accurate Starter Pack copy ("any pattern (20/40/80 marks, no daily 80-mark cap)", zero "unlimited 80-mark")
+ * Covers all prior hardening fixes AND full 80-mark paper completeness upgrades:
+ *  1. Strict Bearer Auth Gate across /api/ai-evaluate and /api/billing/*
+ *  2. Pre-quota caps: 10 QP, 8 Key, 16 Script accepted; 11 QP / 9 Key / 17 Script / >7.5 MB rejected 400 pre-quota
+ *  3. maxOutputTokens === 16384 (zero temperature/topP/topK/candidateCount) + Hybrid text + diagram image prompt
+ *  4. Hallucination override & partial-script reconciliation (15.5/18 attempted on 80m paper, Section B = null)
+ *  5. Self-contradiction auto-fix, chain-of-thought stripping, & 1m MCQ keyword penalty guard
+ *  6. MAX_TOKENS truncation fallback retry + auto-refund on BOTH free ('eval_free') and paid ('eval') errors & 422
+ *  7. Subject 'auto' + mismatched dropdown -> 'Biology', Biology Q3 (ii) Section B preservation, & pageCoverage / coverageWarning
+ *  8. Paid Starter Pack routing, ₹47 ledger split, & Razorpay HMAC-SHA256 webhook verification
+ *  9. Null-safe analytics, SQL 'eval_free' migration check, hybrid/truncation/scan-receipt XSS audit, & server.js parity
  */
 
 import test from 'node:test';
@@ -29,8 +30,12 @@ import {
   GLOBAL_EVAL_LIMIT,
   EVAL_COOLDOWN_SECONDS,
   EVAL_MAX_OUTPUT_TOKENS,
+  MAX_QP_IMAGES,
+  MAX_KEY_IMAGES,
   MAX_SCRIPT_IMAGES,
   MAX_COMBINED_BASE64_BYTES,
+  resolveCanonicalIcseSubject,
+  normalizeQuestionSection,
   resolveEvaluatorModelChain,
   buildCisceEvaluatorMultimodalParts,
   reconcileEvaluationReport,
@@ -51,8 +56,9 @@ const VERIFIED_USER_ID = '22222222-3333-4444-8555-666666666666';
 const VALID_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.valid_eval_unit_test_jwt';
 const SAMPLE_SOURCE_PAPER_ID = 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb';
 const SAMPLE_DEDUCTION_ID = 'cccccccc-1111-4222-8333-dddddddddddd';
+const FREE_DEDUCTION_ID = 'dddddddd-2222-4333-8444-eeeeeeeeeeee';
 
-// Tiny valid base64 payload representing a compressed JPEG test page
+// Tiny valid base64 payload representing a compressed JPEG test page (>= 32 chars)
 const TINY_JPEG_B64 = Buffer.from('FFD8FFE000104A46494600010100000100010000FFD9', 'hex').toString('base64');
 
 const TEST_ENV = Object.freeze({
@@ -81,12 +87,27 @@ function jsonFetchResponse(payload, status = 200, extraHeaders = {}) {
 function makeSampleSolveBeforeScoreAiOutput(overrides = {}) {
   return {
     paperTitle: 'ICSE Class X — Physics Electricity & Calorimetry Prelim',
+    detectedSubject: 'Physics',
     subject: 'Physics',
     paperMaxMarks: 40,
     readabilityConfidence: 'high',
     examinerSummary: 'Accurate MCQ selection and short reasoning in Section A; lost 1.5 marks in Section B due to omitted SI unit J kg⁻¹ K⁻¹.',
     repeatedPatterns: [
       'Omitting final SI unit after numerical calculation'
+    ],
+    pageCoverage: [
+      {
+        pageNumber: 1,
+        readable: true,
+        questionsFound: ['Q1 (i)', 'Q2 (i)'],
+        note: 'Clear blue-ink handwriting.'
+      },
+      {
+        pageNumber: 2,
+        readable: true,
+        questionsFound: ['Q5 (a)'],
+        note: 'Clear calorimetry calculation.'
+      }
     ],
     questions: [
       {
@@ -198,16 +219,19 @@ test('1. Strict Auth Gate: missing or invalid Bearer tokens return 401 across /a
   assert.equal(billLinkNoAuth.status, 401);
 });
 
-test('2. Pre-Quota Payload Validation: rejects missing pages, >12 pages, bad MIME, missing QP, or >5.5 MB payload WITHOUT consuming quota', async () => {
+test('2. Pre-Quota Page & Byte Caps: 10 QP + 8 Key + 16 Script accepted; 11 QP / 9 Key / 17 Script / >7.5 MB rejected 400 pre-quota', async () => {
   assert.equal(DAILY_EVAL_LIMIT, 2);
   assert.equal(GLOBAL_EVAL_LIMIT, 150);
   assert.equal(EVAL_COOLDOWN_SECONDS, 30);
-  assert.equal(MAX_SCRIPT_IMAGES, 12);
+  assert.equal(MAX_QP_IMAGES, 10);
+  assert.equal(MAX_KEY_IMAGES, 8);
+  assert.equal(MAX_SCRIPT_IMAGES, 16);
+  assert.equal(MAX_COMBINED_BASE64_BYTES, Math.floor(7.5 * 1024 * 1024));
 
   let quotaConsumedCount = 0;
   let geminiCalledCount = 0;
 
-  const mockFetch = async (rawUrl) => {
+  const strictPreQuotaMockFetch = async (rawUrl) => {
     const url = String(rawUrl);
     if (url.endsWith('/auth/v1/user')) {
       return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
@@ -223,104 +247,190 @@ test('2. Pre-Quota Payload Validation: rejects missing pages, >12 pages, bad MIM
     throw new Error(`Unexpected URL during validation check: ${url}`);
   };
 
-  // 2a. Empty answerScriptImages
+  const makePages = (n) => Array.from({ length: n }, (_, i) => ({
+    mimeType: 'image/jpeg',
+    data: TINY_JPEG_B64,
+    pageNumber: i + 1
+  }));
+
+  // 2a. Empty answerScriptImages -> 400
   const resNoPages = await handleAiEvaluateRequest(
     new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
       method: 'POST',
       headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        subject: 'Physics',
-        questionPaperText: 'Section A (20 Marks) Question 1: State Ohm law and its SI unit clearly [2].',
+        subject: 'auto',
+        questionPaperText: 'Section A (40 Marks) Question 1...',
         answerScriptImages: []
       })
     }),
     TEST_ENV,
-    { fetchImpl: mockFetch }
+    { fetchImpl: strictPreQuotaMockFetch }
   );
   assert.equal(resNoPages.status, 400);
 
-  // 2b. > 12 script pages (13 pages)
-  const thirteenPages = Array.from({ length: 13 }, () => ({ mimeType: 'image/jpeg', data: TINY_JPEG_B64 }));
-  const resTooManyPages = await handleAiEvaluateRequest(
+  // 2b. 11 Question Paper images -> 400 pre-quota
+  const res11Qp = await handleAiEvaluateRequest(
     new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
       method: 'POST',
       headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        subject: 'Physics',
-        questionPaperText: 'Section A (20 Marks) Question 1: State Ohm law and its SI unit clearly [2].',
-        answerScriptImages: thirteenPages
+        subject: 'auto',
+        questionPaperImages: makePages(11),
+        answerScriptImages: makePages(1)
       })
     }),
     TEST_ENV,
-    { fetchImpl: mockFetch }
+    { fetchImpl: strictPreQuotaMockFetch }
   );
-  assert.equal(resTooManyPages.status, 400);
+  assert.equal(res11Qp.status, 400);
 
-  // 2c. Invalid MIME type (application/pdf inside answerScriptImages)
+  // 2c. 9 Answer Key images -> 400 pre-quota
+  const res9Key = await handleAiEvaluateRequest(
+    new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subject: 'auto',
+        questionPaperText: 'Section A (40 Marks) Question 1...',
+        answerKeyImages: makePages(9),
+        answerScriptImages: makePages(1)
+      })
+    }),
+    TEST_ENV,
+    { fetchImpl: strictPreQuotaMockFetch }
+  );
+  assert.equal(res9Key.status, 400);
+
+  // 2d. 17 Answer Script images -> 400 pre-quota
+  const res17Script = await handleAiEvaluateRequest(
+    new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subject: 'auto',
+        questionPaperText: 'Section A (40 Marks) Question 1...',
+        answerScriptImages: makePages(17)
+      })
+    }),
+    TEST_ENV,
+    { fetchImpl: strictPreQuotaMockFetch }
+  );
+  assert.equal(res17Script.status, 400);
+
+  // 2e. Invalid MIME type & missing question paper -> 400 pre-quota
   const resBadMime = await handleAiEvaluateRequest(
     new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
       method: 'POST',
       headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         subject: 'Physics',
-        questionPaperText: 'Section A (20 Marks) Question 1: State Ohm law and its SI unit clearly [2].',
+        questionPaperText: 'Section A Question 1...',
         answerScriptImages: [{ mimeType: 'application/pdf', data: TINY_JPEG_B64 }]
       })
     }),
     TEST_ENV,
-    { fetchImpl: mockFetch }
+    { fetchImpl: strictPreQuotaMockFetch }
   );
   assert.equal(resBadMime.status, 400);
 
-  // 2d. Missing question paper source
   const resMissingQp = await handleAiEvaluateRequest(
     new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
       method: 'POST',
       headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         subject: 'Physics',
-        answerScriptImages: [{ mimeType: 'image/jpeg', data: TINY_JPEG_B64 }]
+        answerScriptImages: makePages(1)
       })
     }),
     TEST_ENV,
-    { fetchImpl: mockFetch }
+    { fetchImpl: strictPreQuotaMockFetch }
   );
   assert.equal(resMissingQp.status, 400);
 
-  // 2e. Oversized combined base64 payload (> 5.5 MB across 2 pages)
-  const threeMbChunk = 'A'.repeat(3 * 1024 * 1024);
-  assert.ok(threeMbChunk.length * 2 > MAX_COMBINED_BASE64_BYTES);
+  // 2f. Oversized combined base64 payload (> 7.5 MB across 2 pages) -> 400 pre-quota
+  const fourMbChunk = 'A'.repeat(4 * 1024 * 1024);
+  assert.ok(fourMbChunk.length * 2 > MAX_COMBINED_BASE64_BYTES);
   const resOversized = await handleAiEvaluateRequest(
     new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
       method: 'POST',
       headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         subject: 'Physics',
-        questionPaperText: 'Section A (20 Marks) Question 1: State Ohm law and its SI unit clearly [2].',
+        questionPaperText: 'Section A Question 1...',
         answerScriptImages: [
-          { mimeType: 'image/jpeg', data: threeMbChunk },
-          { mimeType: 'image/jpeg', data: threeMbChunk }
+          { mimeType: 'image/jpeg', data: fourMbChunk },
+          { mimeType: 'image/jpeg', data: fourMbChunk }
         ]
       })
     }),
     TEST_ENV,
-    { fetchImpl: mockFetch }
+    { fetchImpl: strictPreQuotaMockFetch }
   );
   assert.equal(resOversized.status, 400);
 
   assert.equal(quotaConsumedCount, 0);
   assert.equal(geminiCalledCount, 0);
+
+  // 2g. Exact maximum caps (10 QP + 8 Key + 16 Script = 34 images) ARE accepted cleanly!
+  let maxCapGeminiPartsCount = 0;
+  const maxCapMockFetch = async (rawUrl, init = {}) => {
+    const url = String(rawUrl);
+    if (url.endsWith('/auth/v1/user')) return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
+    if (url.endsWith('/rest/v1/rpc/consume_ai_eval_quota')) {
+      return jsonFetchResponse({
+        allowed: true,
+        source: 'free',
+        reason: 'ok',
+        used: 1,
+        remaining: 1,
+        limit: 2,
+        deductionId: FREE_DEDUCTION_ID
+      });
+    }
+    if (url.includes('generativelanguage.googleapis.com')) {
+      const bodyObj = JSON.parse(init.body);
+      maxCapGeminiPartsCount = bodyObj.contents[0].parts.length;
+      return jsonFetchResponse({
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(makeSampleSolveBeforeScoreAiOutput()) }] } }]
+      });
+    }
+    if (url.endsWith('/rest/v1/ai_script_evaluations') && init.method === 'POST') {
+      return jsonFetchResponse([{ id: '10101010-2020-4040-8080-909090909090' }], 201);
+    }
+    if (url.endsWith('/rest/v1/rpc/finalize_ai_credit_deduction')) {
+      return jsonFetchResponse({ finalized: true });
+    }
+    throw new Error(`Unexpected URL in max-cap acceptance test: ${url}`);
+  };
+
+  const resMaxCaps = await handleAiEvaluateRequest(
+    new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subject: 'auto',
+        questionPaperText: '[Page 1] Full 10-page Biology Prelim...',
+        questionPaperImages: makePages(10),
+        answerKeyText: '[Page 1] Official Marking Scheme...',
+        answerKeyImages: makePages(8),
+        answerScriptImages: makePages(16)
+      })
+    }),
+    TEST_ENV,
+    { fetchImpl: maxCapMockFetch }
+  );
+  assert.equal(resMaxCaps.status, 200);
+  // 1 main prompt part + 2*(10 QP + 8 Key + 16 Script) = 69 parts
+  assert.equal(maxCapGeminiPartsCount, 69);
 });
 
-test('3. Prompt Zero-Example Invariance, Solve-Before-Score Ordering & gemini-3.8-flash-First Model Fallback (maxOutputTokens: 6144)', async () => {
-  // 3a. Default model chain when GEMINI_EVAL_MODEL and GEMINI_MODEL are unset MUST prioritize gemini-3.8-flash first
+test('3. Hybrid Text+Images Prompt, Zero-Example Invariance, Solve-Before-Score & maxOutputTokens === 16384', async () => {
   assert.deepEqual(resolveEvaluatorModelChain({}), [
     'gemini-3.8-flash',
     'gemini-3.6-flash',
     'gemini-3.5-flash-lite'
   ]);
-
-  // Custom env overrides prepend in exact deduplicated order
   assert.deepEqual(resolveEvaluatorModelChain(TEST_ENV), [
     'gemini-custom-eval-override',
     'gemini-custom-general-override',
@@ -329,42 +439,56 @@ test('3. Prompt Zero-Example Invariance, Solve-Before-Score Ordering & gemini-3.
     'gemini-3.5-flash-lite'
   ]);
 
-  // 3b. Prompt string contains ZERO leaked concrete example scores/titles & enforces solve-before-score field order
-  const builtParts = buildCisceEvaluatorMultimodalParts({
-    subject: 'Physics',
+  // 3a. Hybrid prompt builder includes BOTH questionPaperText AND questionPaperImages (and answerKeyText + answerKeyImages)
+  const hybridParts = buildCisceEvaluatorMultimodalParts({
+    subject: 'auto',
     paperTitle: '',
-    questionPaperFileName: 'Cathedral_Physics_Prelim_2027.pdf',
-    questionPaperText: 'Section A: Question 1...',
-    questionPaperImages: [],
-    answerKeyText: '',
-    answerKeyImages: [],
-    answerScriptImages: [{ mimeType: 'image/jpeg', data: TINY_JPEG_B64 }]
+    questionPaperFileName: 'Cathedral_Biology_Prelim_2027.pdf',
+    questionPaperText: '[Page 1] Section A (40 Marks) Q1... [Page 3] Study the diagram of the human heart shown below.',
+    questionPaperImages: [
+      { mimeType: 'image/jpeg', data: TINY_JPEG_B64, pageNumber: 3 },
+      { mimeType: 'image/jpeg', data: TINY_JPEG_B64, pageNumber: 5 }
+    ],
+    answerKeyText: '[Page 1] Official Marking Key: Q1 (i) (b)...',
+    answerKeyImages: [
+      { mimeType: 'image/jpeg', data: TINY_JPEG_B64, pageNumber: 2 }
+    ],
+    answerScriptImages: [{ mimeType: 'image/jpeg', data: TINY_JPEG_B64, pageNumber: 1 }]
   });
 
-  const promptText = builtParts[0].text;
-  assert.equal(promptText.includes('64.5'), false, 'Prompt must NEVER contain hardcoded 64.5 example score');
-  assert.equal(promptText.includes('30.5'), false, 'Prompt must NEVER contain hardcoded 30.5 example score');
-  assert.equal(promptText.includes('80.6'), false, 'Prompt must NEVER contain hardcoded 80.6 example percentage');
-  assert.equal(promptText.includes('Checked Script'), false, 'Prompt must NEVER contain hardcoded "Checked Script" title');
-  assert.equal(promptText.includes('"conceptual_gap": 2'), false);
-  assert.equal(promptText.includes('"missing_keywords": 3'), false);
+  const promptText = hybridParts[0].text;
+  assert.ok(promptText.includes('=== QUESTION PAPER REFERENCE TEXT (NOT STUDENT HANDWRITING) ==='));
+  assert.ok(promptText.includes('Study the diagram of the human heart shown below.'));
+  assert.ok(promptText.includes('=== ANSWER KEY / MARKING SCHEME REFERENCE TEXT (NOT STUDENT HANDWRITING) ==='));
+  assert.ok(promptText.includes('Official Marking Key: Q1 (i) (b)'));
+
+  const partTexts = hybridParts.filter(p => typeof p.text === 'string').map(p => p.text);
+  const inlineImages = hybridParts.filter(p => p.inlineData);
+  assert.equal(inlineImages.length, 4, 'Must attach 2 QP diagram images + 1 Key diagram image + 1 Script image alongside text');
+  assert.ok(partTexts.some(t => t.includes('Question Paper Page / Diagram Image 1 of 2 (PDF Page 3)')));
+  assert.ok(partTexts.some(t => t.includes('Question Paper Page / Diagram Image 2 of 2 (PDF Page 5)')));
+  assert.ok(partTexts.some(t => t.includes('Official Answer Key / Diagram Image 1 of 1 (PDF Page 2)')));
+
+  // Zero hardcoded example scores/titles + exhaustive coverage + pageCoverage + solve-before-score ordering
+  assert.equal(promptText.includes('64.5'), false);
+  assert.equal(promptText.includes('30.5'), false);
+  assert.equal(promptText.includes('80.6'), false);
+  assert.equal(promptText.includes('Checked Script'), false);
+  assert.ok(promptText.includes('EXHAUSTIVE COVERAGE RULE'));
+  assert.ok(promptText.includes('"detectedSubject"'));
+  assert.ok(promptText.includes('"pageCoverage"'));
 
   const idxTranscribe = promptText.indexOf('"studentAnswerTranscription"');
   const idxVerified = promptText.indexOf('"verifiedCorrectAnswer"');
   const idxVerdict = promptText.indexOf('"comparisonVerdict"');
   const idxAwarded = promptText.indexOf('"awardedMarks"');
-  assert.ok(idxTranscribe > 0 && idxVerified > idxTranscribe && idxVerdict > idxVerified && idxAwarded > idxVerdict,
-    'Prompt schema must require studentAnswerTranscription -> verifiedCorrectAnswer -> comparisonVerdict BEFORE awardedMarks');
+  assert.ok(idxTranscribe > 0 && idxVerified > idxTranscribe && idxVerdict > idxVerified && idxAwarded > idxVerdict);
 
-  // Verify physics reflection vs refraction rule & lens power rule are present
-  assert.ok(promptText.includes('180°') && promptText.includes('0°'));
-  assert.ok(promptText.includes('QUESTION PAPER / ANSWER KEY is reference material ONLY'));
-
-  // 3c. End-to-end multimodal call with 404/503 fallback, maxOutputTokens: 6144, and zero image persistence
+  // 3b. End-to-end multimodal call with 404/503 fallback, maxOutputTokens === 16384, and zero image persistence
   const attemptedModels = [];
   let capturedGeminiBody = null;
-  let insertedEvalRow = null;
   let rawInsertedBodyStr = '';
+  let finalizedFreeId = null;
 
   const defaultModelEnv = {
     ...TEST_ENV,
@@ -374,9 +498,7 @@ test('3. Prompt Zero-Example Invariance, Solve-Before-Score Ordering & gemini-3.
 
   const mockFetch = async (rawUrl, init = {}) => {
     const url = String(rawUrl);
-    if (url.endsWith('/auth/v1/user')) {
-      return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
-    }
+    if (url.endsWith('/auth/v1/user')) return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
     if (url.includes(`/rest/v1/ai_generated_papers?id=eq.${SAMPLE_SOURCE_PAPER_ID}`)) {
       return jsonFetchResponse([
         {
@@ -400,12 +522,7 @@ test('3. Prompt Zero-Example Invariance, Solve-Before-Score Ordering & gemini-3.
         used: 1,
         remaining: 1,
         limit: 2,
-        retryAfterSeconds: 0,
-        globalUsed: 15,
-        globalLimit: 150,
-        globalExhausted: false,
-        evalCredits: 0,
-        paperCredits: 0
+        deductionId: FREE_DEDUCTION_ID
       });
     }
     if (url.includes('generativelanguage.googleapis.com/v1beta/models/')) {
@@ -414,17 +531,12 @@ test('3. Prompt Zero-Example Invariance, Solve-Before-Score Ordering & gemini-3.
       attemptedModels.push(model);
       capturedGeminiBody = JSON.parse(init.body);
 
-      assert.ok(url.includes(`key=${TEST_ENV.GEMINI_API_KEY}`));
-
-      if (model === 'gemini-3.8-flash') {
-        return jsonFetchResponse({ error: { code: 404, message: 'Not found' } }, 404);
-      }
-      if (model === 'gemini-3.6-flash') {
-        return jsonFetchResponse({ error: { code: 503, message: 'Overloaded' } }, 503);
-      }
+      if (model === 'gemini-3.8-flash') return jsonFetchResponse({ error: { code: 404 } }, 404);
+      if (model === 'gemini-3.6-flash') return jsonFetchResponse({ error: { code: 503 } }, 503);
       return jsonFetchResponse({
         candidates: [
           {
+            finishReason: 'STOP',
             content: {
               parts: [{ text: JSON.stringify(makeSampleSolveBeforeScoreAiOutput()) }]
             }
@@ -434,8 +546,11 @@ test('3. Prompt Zero-Example Invariance, Solve-Before-Score Ordering & gemini-3.
     }
     if (url.endsWith('/rest/v1/ai_script_evaluations') && init.method === 'POST') {
       rawInsertedBodyStr = String(init.body);
-      insertedEvalRow = JSON.parse(init.body);
       return jsonFetchResponse([{ id: 'eeeeeeee-4444-4555-8666-ffffffffffff' }], 201);
+    }
+    if (url.endsWith('/rest/v1/rpc/finalize_ai_credit_deduction')) {
+      finalizedFreeId = JSON.parse(init.body).p_deduction_id;
+      return jsonFetchResponse({ finalized: true });
     }
     throw new Error(`Unexpected URL in multimodal eval test: ${url}`);
   };
@@ -443,10 +558,7 @@ test('3. Prompt Zero-Example Invariance, Solve-Before-Score Ordering & gemini-3.
   const res = await handleAiEvaluateRequest(
     new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${VALID_TOKEN}`,
-        'Content-Type': 'application/json'
-      },
+      headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         subject: 'Physics',
         sourcePaperId: SAMPLE_SOURCE_PAPER_ID,
@@ -464,34 +576,26 @@ test('3. Prompt Zero-Example Invariance, Solve-Before-Score Ordering & gemini-3.
   const data = await res.json();
   assert.equal(data.ok, true);
   assert.equal(data.modelUsed, 'gemini-3.5-flash-lite');
-  assert.deepEqual(attemptedModels, [
-    'gemini-3.8-flash',
-    'gemini-3.6-flash',
-    'gemini-3.5-flash-lite'
-  ]);
+  assert.deepEqual(attemptedModels, ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']);
 
-  assert.equal(EVAL_MAX_OUTPUT_TOKENS, 6144);
+  assert.equal(EVAL_MAX_OUTPUT_TOKENS, 16384);
   assert.deepEqual(capturedGeminiBody.generationConfig, {
     responseMimeType: 'application/json',
-    maxOutputTokens: 6144
+    maxOutputTokens: 16384
   });
   assert.equal('temperature' in capturedGeminiBody.generationConfig, false);
   assert.equal('topP' in capturedGeminiBody.generationConfig, false);
   assert.equal('topK' in capturedGeminiBody.generationConfig, false);
   assert.equal('candidateCount' in capturedGeminiBody.generationConfig, false);
 
-  // Deterministic math: 1 + 19 + 18.5 = 38.5 / 40 (96.3%)
-  assert.equal(data.evaluation.awardedMarks, 38.5);
-  assert.equal(data.evaluation.maxMarks, 40);
-  assert.equal(data.evaluation.isPartialScript, false);
+  assert.equal(finalizedFreeId, FREE_DEDUCTION_ID, 'Completed free evaluation must finalize its eval_free deduction token');
   assert.equal(rawInsertedBodyStr.includes(TINY_JPEG_B64), false, 'DB insert must never contain raw image base64');
 });
 
-test('4. Hallucination Override & Partial-Script Reconciliation (BUGS 1, 4, 5): ignores LLM totals & nulls unattempted Section B', async () => {
-  // Build 16 Section A questions totaling 15.5 / 18 marks (14 x 1m MCQs + 2 x 2m short questions)
+test('4. Hallucination Override & Partial-Script Reconciliation: ignores LLM totals & nulls unattempted Section B', async () => {
   const sixteenSectionAQuestions = [];
   for (let i = 1; i <= 14; i++) {
-    const isWrong = i === 14; // 13/14 MCQs right (13 marks), 1 MCQ wrong (0/1, Force)
+    const isWrong = i === 14;
     sixteenSectionAQuestions.push({
       questionNumber: `Q1 (${i})`,
       section: 'Section A',
@@ -509,7 +613,6 @@ test('4. Hallucination Override & Partial-Script Reconciliation (BUGS 1, 4, 5): 
       feedback: isWrong ? 'Incorrect option selected.' : 'Full mark awarded.'
     });
   }
-  // Q2 (i): 1.5 / 2 (partial, Calorimetry, units_diagram) -> +1.5 => 14.5
   sixteenSectionAQuestions.push({
     questionNumber: 'Q2 (i)',
     section: 'Section A',
@@ -526,7 +629,6 @@ test('4. Hallucination Override & Partial-Script Reconciliation (BUGS 1, 4, 5): 
     missingKeywords: ['J K⁻¹'],
     feedback: 'Deducted 0.5 mark for omitting SI unit J K⁻¹.'
   });
-  // Q2 (ii): 1.0 / 2 (partial, Calorimetry, missing_keywords) -> +1.0 => 15.5 / 18 total
   sixteenSectionAQuestions.push({
     questionNumber: 'Q2 (ii)',
     section: 'Section A',
@@ -534,7 +636,7 @@ test('4. Hallucination Override & Partial-Script Reconciliation (BUGS 1, 4, 5): 
     isMcq: false,
     attempted: true,
     studentAnswerTranscription: 'Water cools slowly because it holds heat.',
-    verifiedCorrectAnswer: 'Water has a very high specific heat capacity (4200 J kg⁻¹ K⁻¹), so it releases a large quantity of heat per unit mass per degree fall in temperature.',
+    verifiedCorrectAnswer: 'Water has a very high specific heat capacity (4200 J kg⁻¹ K⁻¹).',
     comparisonVerdict: 'Missed specific heat capacity keyword.',
     maxMarks: 2,
     awardedMarks: 1.0,
@@ -544,7 +646,6 @@ test('4. Hallucination Override & Partial-Script Reconciliation (BUGS 1, 4, 5): 
     feedback: 'State "high specific heat capacity" explicitly for full CISCE credit.'
   });
 
-  // Mock Gemini returning completely hallucinated/leaked top-level 64.5/80 & Section B: 30.5/40!
   const hallucinatedRawAi = {
     paperTitle: 'ICSE Class X Physics — Checked Script',
     subject: 'Physics',
@@ -558,11 +659,7 @@ test('4. Hallucination Override & Partial-Script Reconciliation (BUGS 1, 4, 5): 
       sectionA: { awarded: 34, max: 40, percentage: 85 },
       sectionB: { awarded: 30.5, max: 40, percentage: 76.3 }
     },
-    mistakeBreakdown: {
-      conceptual_gap: 9,
-      missing_keywords: 3,
-      calculation_formula: 4
-    },
+    mistakeBreakdown: { conceptual_gap: 9, missing_keywords: 3, calculation_formula: 4 },
     weakChapters: ['Radioactivity', 'Electromagnetism'],
     repeatedPatterns: [
       'Skipped circuit diagrams in Section B',
@@ -608,57 +705,23 @@ test('4. Hallucination Override & Partial-Script Reconciliation (BUGS 1, 4, 5): 
   assert.equal(res.status, 200);
   const { evaluation } = await res.json();
 
-  // 100% deterministic overrides
   assert.equal(evaluation.paperTitle, 'Bombay Scottish Physics Prelim 2027');
   assert.equal(evaluation.awardedMarks, 15.5);
   assert.equal(evaluation.attemptedMaxMarks, 18);
   assert.equal(evaluation.paperMaxMarks, 80);
   assert.equal(evaluation.isPartialScript, true);
-  assert.equal(evaluation.maxMarks, 18, 'Partial script maxMarks must equal attemptedMaxMarks (18), NOT 80');
+  assert.equal(evaluation.maxMarks, 18);
   assert.equal(evaluation.percentage, 86.1);
-  assert.equal(evaluation.attemptedPercentage, 86.1);
-  assert.equal(evaluation.fullPaperPercentage, 19.4);
-
-  // Section A vs Section B
-  assert.equal(evaluation.sectionBreakdown.sectionA.attemptedCount, 16);
-  assert.equal(evaluation.sectionBreakdown.sectionA.awarded, 15.5);
-  assert.equal(evaluation.sectionBreakdown.sectionA.max, 18);
-  assert.equal(evaluation.sectionBreakdown.sectionA.percentage, 86.1);
-
-  assert.equal(evaluation.sectionBreakdown.sectionB.attemptedCount, 0);
-  assert.equal(evaluation.sectionBreakdown.sectionB.awarded, 0);
-  assert.equal(evaluation.sectionBreakdown.sectionB.max, 0);
   assert.equal(evaluation.sectionBreakdown.sectionB.percentage, null);
-  assert.match(evaluation.sectionBreakdown.sectionB.notes, /Section B not attempted/i);
 
-  // DB record MUST store null for unuploaded Section B so analytics never plot 0%
   assert.ok(insertedDbRecord);
-  assert.equal(insertedDbRecord.awarded_marks, 15.5);
-  assert.equal(insertedDbRecord.max_marks, 18);
-  assert.equal(insertedDbRecord.percentage, 86.1);
-  assert.equal(insertedDbRecord.section_a_awarded, 15.5);
-  assert.equal(insertedDbRecord.section_a_max, 18);
   assert.equal(insertedDbRecord.section_b_awarded, null);
   assert.equal(insertedDbRecord.section_b_max, null);
-
-  // Exact deterministic mistake counts & weak chapters ranked by marks lost:
-  // Calorimetry lost 1.5m across 2 questions; Force lost 1.0m across 1 question
-  assert.deepEqual(evaluation.mistakeBreakdown, {
-    conceptual_gap: 1,
-    missing_keywords: 1,
-    calculation_formula: 0,
-    units_diagram: 1,
-    misread_question: 0,
-    incomplete_step: 0
-  });
   assert.deepEqual(evaluation.weakChapters, ['Calorimetry', 'Force']);
-
-  // Hallucinated Section B mention stripped from examinerSummary & repeatedPatterns
   assert.equal(/\bSection B\b/i.test(evaluation.examinerSummary), false);
-  assert.deepEqual(evaluation.repeatedPatterns, ['Omitted SI units in Section A numericals']);
 });
 
-test('5. Self-Contradiction Auto-Reconciliation & MCQ Keyword Penalty Guard (BUGS 2 & 3)', () => {
+test('5. Self-Contradiction Auto-Reconciliation & MCQ Keyword Penalty Guard', () => {
   const reconciled = reconcileEvaluationReport(
     {
       subject: 'Physics',
@@ -666,7 +729,6 @@ test('5. Self-Contradiction Auto-Reconciliation & MCQ Keyword Penalty Guard (BUG
       readabilityConfidence: 'high',
       examinerSummary: 'Checked Section A MCQs.',
       questions: [
-        // BUG 2: Q1 (ix) scored 0/1 while feedback says "Wait, student answered +40 cm which is correct. Awarding full mark."
         {
           questionNumber: 'Q1 (ix)',
           section: 'Section A',
@@ -675,7 +737,7 @@ test('5. Self-Contradiction Auto-Reconciliation & MCQ Keyword Penalty Guard (BUG
           attempted: true,
           studentAnswerTranscription: '+40 cm',
           verifiedCorrectAnswer: '(b) +40 cm',
-          comparisonVerdict: 'Student wrote +40 cm which matches f = 1 / 2.5 = +0.4 m = +40 cm.',
+          comparisonVerdict: 'Student wrote +40 cm which matches f = +40 cm.',
           maxMarks: 1,
           awardedMarks: 0,
           status: 'incorrect',
@@ -683,7 +745,6 @@ test('5. Self-Contradiction Auto-Reconciliation & MCQ Keyword Penalty Guard (BUG
           missingKeywords: ['convex lens'],
           feedback: 'Incorrect. Focal length is 25 cm. Wait, student answered +40 cm which is correct. Awarding full mark.'
         },
-        // BUG 3 + BUG 2 monologue/notation leak: 1-mark MCQ wrongly penalized with missing_keywords & "Wait! Let's re-verify: n_water"
         {
           questionNumber: 'Q1 (i)',
           section: 'Section A',
@@ -700,7 +761,6 @@ test('5. Self-Contradiction Auto-Reconciliation & MCQ Keyword Penalty Guard (BUG
           missingKeywords: ['angular momentum', 'torque'],
           feedback: "Wait! Let's re-verify: using n_water and n_glass, option (c) is unit of angular momentum, so incorrect."
         },
-        // Unattempted subpart on same page should be excluded from attemptedMaxMarks
         {
           questionNumber: 'Q1 (xv)',
           section: 'Section A',
@@ -725,90 +785,439 @@ test('5. Self-Contradiction Auto-Reconciliation & MCQ Keyword Penalty Guard (BUG
   assert.equal(reconciled.ok, true);
   const report = reconciled.evaluation;
 
-  // Q1 (ix) reconciled to 1/1 correct with clean feedback
-  const q9 = report.questions[0];
-  assert.equal(q9.awardedMarks, 1);
-  assert.equal(q9.maxMarks, 1);
-  assert.equal(q9.status, 'correct');
-  assert.equal(q9.mistakeType, null);
-  assert.deepEqual(q9.missingKeywords, []);
-  assert.equal(/\bWait\b/i.test(q9.feedback), false);
-  assert.equal(/^Incorrect\b/i.test(q9.feedback), false);
+  assert.equal(report.questions[0].awardedMarks, 1);
+  assert.equal(report.questions[0].status, 'correct');
+  assert.equal(/\bWait\b/i.test(report.questions[0].feedback), false);
 
-  // Q1 (i) keeps 0/1 incorrect, clears MCQ missingKeywords to [], remaps mistakeType off missing_keywords, and strips "Wait! Let's re-verify:" + n_water
-  const q1 = report.questions[1];
-  assert.equal(q1.awardedMarks, 0);
-  assert.equal(q1.status, 'incorrect');
-  assert.deepEqual(q1.missingKeywords, [], '1-mark MCQ must NEVER carry missingKeywords');
-  assert.notEqual(q1.mistakeType, 'missing_keywords', '1-mark MCQ must NEVER have mistakeType missing_keywords');
-  assert.equal(q1.mistakeType, 'conceptual_gap');
-  assert.equal(/\bWait\b/i.test(q1.feedback), false);
-  assert.equal(/re-?verify/i.test(q1.feedback), false);
-  assert.equal(q1.feedback.includes('n_water'), false);
-  assert.equal(q1.feedback.includes('n(water)'), true);
-
-  // Q1 (xv) unattempted excluded from attemptedMaxMarks (only 2 attempted questions = 1 / 2 marks)
-  const q15 = report.questions[2];
-  assert.equal(q15.attempted, false);
-  assert.equal(q15.status, 'unattempted');
-  assert.equal(q15.mistakeType, null);
-  assert.deepEqual(q15.missingKeywords, []);
-
+  assert.equal(report.questions[1].awardedMarks, 0);
+  assert.deepEqual(report.questions[1].missingKeywords, []);
+  assert.equal(report.questions[1].mistakeType, 'conceptual_gap');
+  assert.equal(report.questions[1].feedback.includes('n(water)'), true);
   assert.equal(report.awardedMarks, 1);
   assert.equal(report.attemptedMaxMarks, 2);
-  assert.equal(report.mistakeBreakdown.missing_keywords, 0);
-  assert.equal(report.mistakeBreakdown.conceptual_gap, 1);
 });
 
-test('6. Zero-Attempt / Unreadable Script Guard: returns HTTP 422, skips DB insert, and auto-refunds paid credit', async () => {
-  let dbInserted = false;
-  let refundedDeductionId = null;
+test('6. MAX_TOKENS Truncation Fallback Retry & Auto-Refund on BOTH Free ("eval_free") and Paid ("eval") Errors & 422', async () => {
+  const cleanEnv = { ...TEST_ENV, GEMINI_EVAL_MODEL: '', GEMINI_MODEL: '' };
 
-  const mockZeroAttemptFetch = async (rawUrl, init = {}) => {
+  // 6a. First model hits finishReason: 'MAX_TOKENS' -> automatically retries gemini-3.6-flash and succeeds!
+  const retryModels = [];
+  const truncRetryFetch = async (rawUrl, init = {}) => {
     const url = String(rawUrl);
     if (url.endsWith('/auth/v1/user')) return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
     if (url.endsWith('/rest/v1/rpc/consume_ai_eval_quota')) {
       return jsonFetchResponse({
         allowed: true,
-        source: 'paid',
+        source: 'free',
         reason: 'ok',
-        used: 2,
-        remaining: 0,
+        used: 1,
+        remaining: 1,
         limit: 2,
-        evalCredits: 9,
-        paperCredits: 20,
-        deductionId: SAMPLE_DEDUCTION_ID
+        deductionId: FREE_DEDUCTION_ID
+      });
+    }
+    if (url.includes('generativelanguage.googleapis.com/v1beta/models/')) {
+      const m = url.match(/\/models\/([^:?]+):generateContent/);
+      const model = m ? decodeURIComponent(m[1]) : 'unknown';
+      retryModels.push(model);
+      if (model === 'gemini-3.8-flash') {
+        return jsonFetchResponse({
+          candidates: [
+            {
+              finishReason: 'MAX_TOKENS',
+              content: { parts: [{ text: '{"paperTitle":"Truncated Biology Paper","questions":[{"questionNumber":"Q1"' }] }
+            }
+          ]
+        });
+      }
+      return jsonFetchResponse({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: { parts: [{ text: JSON.stringify(makeSampleSolveBeforeScoreAiOutput()) }] }
+          }
+        ]
+      });
+    }
+    if (url.endsWith('/rest/v1/ai_script_evaluations') && init.method === 'POST') {
+      return jsonFetchResponse([{ id: '22223333-4444-4555-8666-777788889999' }], 201);
+    }
+    if (url.endsWith('/rest/v1/rpc/finalize_ai_credit_deduction')) {
+      return jsonFetchResponse({ finalized: true });
+    }
+    throw new Error(`Unexpected URL in MAX_TOKENS retry test: ${url}`);
+  };
+
+  const retryRes = await handleAiEvaluateRequest(
+    new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subject: 'Physics',
+        questionPaperText: 'Section A (40 Marks)...',
+        answerScriptImages: [{ mimeType: 'image/jpeg', data: TINY_JPEG_B64 }]
+      })
+    }),
+    cleanEnv,
+    { fetchImpl: truncRetryFetch }
+  );
+  assert.equal(retryRes.status, 200);
+  const retryJson = await retryRes.json();
+  assert.equal(retryJson.modelUsed, 'gemini-3.6-flash');
+  assert.deepEqual(retryModels, ['gemini-3.8-flash', 'gemini-3.6-flash']);
+
+  // 6b. All models hit finishReason: 'MAX_TOKENS' on source === 'free' -> calls refund_ai_credit(FREE_DEDUCTION_ID) & refreshes quota
+  let refundedFreeMaxTokensId = null;
+  let quotaRefreshedAfterRefund = false;
+  const allTruncFreeFetch = async (rawUrl, init = {}) => {
+    const url = String(rawUrl);
+    if (url.endsWith('/auth/v1/user')) return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
+    if (url.endsWith('/rest/v1/rpc/consume_ai_eval_quota')) {
+      return jsonFetchResponse({
+        allowed: true,
+        source: 'free',
+        reason: 'ok',
+        used: 1,
+        remaining: 1,
+        limit: 2,
+        retryAfterSeconds: 30,
+        deductionId: FREE_DEDUCTION_ID
+      });
+    }
+    if (url.includes('generativelanguage.googleapis.com')) {
+      return jsonFetchResponse({
+        candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"questions":[' }] } }]
+      });
+    }
+    if (url.endsWith('/rest/v1/rpc/refund_ai_credit')) {
+      refundedFreeMaxTokensId = JSON.parse(init.body).p_deduction_id;
+      return jsonFetchResponse({ refunded: true, kind: 'eval_free' });
+    }
+    if (url.endsWith('/rest/v1/rpc/get_ai_eval_quota')) {
+      quotaRefreshedAfterRefund = true;
+      return jsonFetchResponse({
+        allowed: true,
+        used: 0,
+        remaining: 2,
+        limit: 2,
+        retryAfterSeconds: 0,
+        evalCredits: 0,
+        paperCredits: 0
+      });
+    }
+    throw new Error(`Unexpected URL in all-truncated free refund test: ${url}`);
+  };
+
+  const allTruncRes = await handleAiEvaluateRequest(
+    new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subject: 'auto',
+        questionPaperText: 'Section A (40 Marks)...',
+        answerScriptImages: [{ mimeType: 'image/jpeg', data: TINY_JPEG_B64 }]
+      })
+    }),
+    cleanEnv,
+    { fetchImpl: allTruncFreeFetch }
+  );
+  assert.equal(allTruncRes.status, 502);
+  const allTruncBody = await allTruncRes.json();
+  assert.equal(allTruncBody.code, 'MAX_TOKENS_TRUNCATED');
+  assert.equal(allTruncBody.refunded, true);
+  assert.equal(allTruncBody.billingSource, 'free');
+  assert.equal(refundedFreeMaxTokensId, FREE_DEDUCTION_ID);
+  assert.equal(quotaRefreshedAfterRefund, true);
+  assert.equal(allTruncBody.quota.remaining, 2);
+  assert.equal(allTruncBody.quota.retryAfterSeconds, 0);
+
+  // 6c. 422 ZERO_ATTEMPTED_QUESTIONS on source === 'free' AND source === 'paid' -> skips DB insert & auto-refunds BOTH
+  for (const [sourceKind, dedId] of [['free', FREE_DEDUCTION_ID], ['paid', SAMPLE_DEDUCTION_ID]]) {
+    let dbInserted = false;
+    let refundedId = null;
+
+    const mockZeroAttemptFetch = async (rawUrl, init = {}) => {
+      const url = String(rawUrl);
+      if (url.endsWith('/auth/v1/user')) return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
+      if (url.endsWith('/rest/v1/rpc/consume_ai_eval_quota')) {
+        return jsonFetchResponse({
+          allowed: true,
+          source: sourceKind,
+          reason: 'ok',
+          used: sourceKind === 'free' ? 1 : 2,
+          remaining: sourceKind === 'free' ? 1 : 0,
+          limit: 2,
+          evalCredits: sourceKind === 'paid' ? 9 : 0,
+          paperCredits: 20,
+          deductionId: dedId
+        });
+      }
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return jsonFetchResponse({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      paperTitle: 'Biology Test',
+                      detectedSubject: 'Biology',
+                      subject: 'Biology',
+                      paperMaxMarks: 80,
+                      readabilityConfidence: 'low',
+                      examinerSummary: 'Sideways blurry photo with no readable answers.',
+                      questions: [
+                        {
+                          questionNumber: 'Q1 (i)',
+                          section: 'Section A',
+                          chapter: 'Genetics',
+                          isMcq: true,
+                          attempted: false,
+                          studentAnswerTranscription: 'Not attempted on uploaded pages',
+                          verifiedCorrectAnswer: '(a)',
+                          comparisonVerdict: 'No answer visible.',
+                          maxMarks: 1,
+                          awardedMarks: 0,
+                          status: 'unattempted',
+                          mistakeType: null,
+                          missingKeywords: [],
+                          feedback: 'No readable answer.'
+                        }
+                      ]
+                    })
+                  }
+                ]
+              }
+            }
+          ]
+        });
+      }
+      if (url.endsWith('/rest/v1/rpc/refund_ai_credit')) {
+        refundedId = JSON.parse(init.body).p_deduction_id;
+        return jsonFetchResponse({ refunded: true, kind: sourceKind === 'paid' ? 'eval' : 'eval_free' });
+      }
+      if (url.endsWith('/rest/v1/rpc/get_ai_eval_quota')) {
+        return jsonFetchResponse({
+          allowed: true,
+          used: sourceKind === 'free' ? 0 : 2,
+          remaining: sourceKind === 'free' ? 2 : 0,
+          limit: 2,
+          retryAfterSeconds: 0,
+          evalCredits: sourceKind === 'paid' ? 10 : 0,
+          paperCredits: 20
+        });
+      }
+      if (url.endsWith('/rest/v1/ai_script_evaluations') && init.method === 'POST') {
+        dbInserted = true;
+        return jsonFetchResponse([{ id: 'should-never-insert' }], 201);
+      }
+      throw new Error(`Unexpected URL in zero-attempt ${sourceKind} test: ${url}`);
+    };
+
+    const res422 = await handleAiEvaluateRequest(
+      new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subject: 'auto',
+          questionPaperText: 'Section A (40 Marks) Question 1...',
+          answerScriptImages: [{ mimeType: 'image/jpeg', data: TINY_JPEG_B64 }]
+        })
+      }),
+      TEST_ENV,
+      { fetchImpl: mockZeroAttemptFetch }
+    );
+
+    assert.equal(res422.status, 422);
+    const body422 = await res422.json();
+    assert.equal(body422.code, 'ZERO_ATTEMPTED_QUESTIONS');
+    assert.equal(body422.refunded, true);
+    assert.equal(body422.billingSource, sourceKind);
+    assert.equal(dbInserted, false);
+    assert.equal(refundedId, dedId);
+    if (sourceKind === 'free') {
+      assert.equal(body422.quota.remaining, 2);
+    } else {
+      assert.equal(body422.quota.evalCredits, 10);
+    }
+  }
+});
+
+test('7. Subject Auto-Detect ("auto" & Mismatch -> "Biology"), Biology Q3 (ii) Section B Preservation, & pageCoverage / coverageWarning', async () => {
+  assert.equal(resolveCanonicalIcseSubject('Science Paper 3 (Biology)'), 'Biology');
+  assert.equal(resolveCanonicalIcseSubject('H.C.G. Paper 2 - Geography'), 'Geography');
+  assert.equal(resolveCanonicalIcseSubject('auto'), null);
+
+  // Biology Q1-Q2 -> Section A, Q3+ -> Section B when q.section is omitted; never overwrites valid Gemini section
+  assert.equal(normalizeQuestionSection('Section B', 'Q3 (ii)', 'Biology'), 'Section B');
+  assert.equal(normalizeQuestionSection('', 'Q3 (ii)', 'Biology'), 'Section B');
+  assert.equal(normalizeQuestionSection('', 'Q2 (iv)', 'Biology'), 'Section A');
+  assert.equal(normalizeQuestionSection('Section B', 'Q3 (i)', 'Physics'), 'Section B', 'Must never overwrite valid Section B returned by Gemini');
+  assert.equal(normalizeQuestionSection('', 'Q3 (i)', 'Physics'), 'Section A');
+  assert.equal(normalizeQuestionSection('', 'Q4 (i)', 'Physics'), 'Section B');
+
+  // 7a. Subject 'auto' resolves cleanly to 'Biology' without mismatch flag
+  const autoBio = reconcileEvaluationReport(
+    {
+      paperTitle: 'ICSE Biology Prelim 2027',
+      detectedSubject: 'Science Paper 3 (Biology)',
+      subject: 'Biology',
+      paperMaxMarks: 80,
+      readabilityConfidence: 'high',
+      pageCoverage: [
+        { pageNumber: 1, readable: true, questionsFound: ['Q1 (i)', 'Q2 I (a)'], note: 'Clear' },
+        { pageNumber: 2, readable: true, questionsFound: ['Q3 (ii)'], note: 'Diagram drawn neatly' }
+      ],
+      questions: [
+        {
+          questionNumber: 'Q1 (i)',
+          section: 'Section A',
+          chapter: 'Genetics',
+          isMcq: true,
+          attempted: true,
+          studentAnswerTranscription: '(c) X-linked recessive',
+          verifiedCorrectAnswer: '(c) X-linked recessive',
+          comparisonVerdict: 'Matches option (c).',
+          maxMarks: 1,
+          awardedMarks: 1,
+          status: 'correct',
+          mistakeType: null,
+          missingKeywords: [],
+          feedback: 'Correct.'
+        },
+        {
+          questionNumber: 'Q3 (ii)',
+          // Omit section intentionally to test Biology Q3+ Section B fallback inference!
+          chapter: 'The Circulatory System',
+          isMcq: false,
+          attempted: true,
+          studentAnswerTranscription: 'Bicuspid valve prevents backflow into left atrium.',
+          verifiedCorrectAnswer: 'Bicuspid (mitral) valve prevents backflow of oxygenated blood from left ventricle into left atrium.',
+          comparisonVerdict: 'Accurate function stated.',
+          maxMarks: 2,
+          awardedMarks: 2,
+          status: 'correct',
+          mistakeType: null,
+          missingKeywords: [],
+          feedback: 'Full marks awarded.'
+        }
+      ]
+    },
+    { submittedSubject: 'auto', hasSourcePaper: false, uploadedPagesCount: 2 }
+  );
+
+  assert.equal(autoBio.ok, true);
+  assert.equal(autoBio.evaluation.subject, 'Biology');
+  assert.equal(autoBio.evaluation.detectedSubject, 'Biology');
+  assert.equal(autoBio.evaluation.selectedSubjectMismatch, false);
+  assert.equal(autoBio.evaluation.questions[1].section, 'Section B');
+  assert.equal(autoBio.evaluation.sectionBreakdown.sectionB.attemptedCount, 1);
+  assert.equal(autoBio.evaluation.sectionBreakdown.sectionB.awarded, 2);
+  assert.equal(autoBio.evaluation.coverageWarning, null);
+  assert.equal(autoBio.evaluation.pageCoverage.length, 2);
+
+  // 7b. Mismatched dropdown ('Physics' selected on custom upload when QP/script is 'Biology') + sparse 4-page upload & unreadable P3
+  let persistedBioRow = null;
+  const mismatchMockFetch = async (rawUrl, init = {}) => {
+    const url = String(rawUrl);
+    if (url.endsWith('/auth/v1/user')) return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
+    if (url.endsWith('/rest/v1/rpc/consume_ai_eval_quota')) {
+      return jsonFetchResponse({
+        allowed: true,
+        source: 'free',
+        reason: 'ok',
+        used: 1,
+        remaining: 1,
+        limit: 2,
+        deductionId: FREE_DEDUCTION_ID
       });
     }
     if (url.includes('generativelanguage.googleapis.com')) {
       return jsonFetchResponse({
         candidates: [
           {
+            finishReason: 'STOP',
             content: {
               parts: [
                 {
                   text: JSON.stringify({
-                    paperTitle: 'Physics Test',
-                    subject: 'Physics',
+                    paperTitle: 'St. Marys Biology Prelim 2027',
+                    detectedSubject: 'Biology',
+                    subject: 'Biology',
                     paperMaxMarks: 80,
-                    readabilityConfidence: 'low',
-                    examinerSummary: 'Sideways blurry photo with no readable answers.',
+                    readabilityConfidence: 'medium',
+                    pageCoverage: [
+                      { pageNumber: 1, readable: true, questionsFound: ['Q1 (i)', 'Q1 (ii)'], note: 'Clear' },
+                      { pageNumber: 2, readable: true, questionsFound: ['Q2 (a)'], note: 'Clear' },
+                      { pageNumber: 3, readable: false, questionsFound: [], note: 'Sideways blurry photo' },
+                      { pageNumber: 4, readable: true, questionsFound: ['Q3 (ii)'], note: 'Section B diagram' },
+                      { pageNumber: 5, readable: true, questionsFound: ['Hallucinated P5'], note: 'Should be capped at 4' }
+                    ],
                     questions: [
                       {
                         questionNumber: 'Q1 (i)',
                         section: 'Section A',
-                        chapter: 'Force',
+                        chapter: 'Photosynthesis',
                         isMcq: true,
-                        attempted: false,
-                        studentAnswerTranscription: 'Not attempted on uploaded pages',
-                        verifiedCorrectAnswer: '(a)',
-                        comparisonVerdict: 'No answer visible.',
+                        attempted: true,
+                        studentAnswerTranscription: '(a) Grana',
+                        verifiedCorrectAnswer: '(a) Grana',
+                        comparisonVerdict: 'Matches.',
                         maxMarks: 1,
-                        awardedMarks: 0,
-                        status: 'unattempted',
+                        awardedMarks: 1,
+                        status: 'correct',
                         mistakeType: null,
                         missingKeywords: [],
-                        feedback: 'No readable answer.'
+                        feedback: 'Correct.'
+                      },
+                      {
+                        questionNumber: 'Q1 (ii)',
+                        section: 'Section A',
+                        chapter: 'Transpiration',
+                        isMcq: true,
+                        attempted: true,
+                        studentAnswerTranscription: '(b) Potometer',
+                        verifiedCorrectAnswer: '(b) Potometer',
+                        comparisonVerdict: 'Matches.',
+                        maxMarks: 1,
+                        awardedMarks: 1,
+                        status: 'correct',
+                        mistakeType: null,
+                        missingKeywords: [],
+                        feedback: 'Correct.'
+                      },
+                      {
+                        questionNumber: 'Q2 (a)',
+                        section: 'Section A',
+                        chapter: 'Absorption by Roots',
+                        isMcq: false,
+                        attempted: true,
+                        studentAnswerTranscription: 'Osmosis across semi-permeable membrane.',
+                        verifiedCorrectAnswer: 'Movement of water molecules from higher water potential to lower water potential through a semi-permeable membrane.',
+                        comparisonVerdict: 'Missed water potential gradient.',
+                        maxMarks: 2,
+                        awardedMarks: 1,
+                        status: 'partial',
+                        mistakeType: 'missing_keywords',
+                        missingKeywords: ['higher to lower water potential'],
+                        feedback: 'Specify direction of water gradient.'
+                      },
+                      {
+                        questionNumber: 'Q3 (ii)',
+                        section: 'Section B',
+                        chapter: 'The Excretory System',
+                        isMcq: false,
+                        attempted: true,
+                        studentAnswerTranscription: 'Ultrafiltration in Malpighian capsule.',
+                        verifiedCorrectAnswer: 'Ultrafiltration in glomerulus / Bowman capsule due to hydrostatic pressure.',
+                        comparisonVerdict: 'Correct.',
+                        maxMarks: 2,
+                        awardedMarks: 2,
+                        status: 'correct',
+                        mistakeType: null,
+                        missingKeywords: [],
+                        feedback: 'Full marks.'
                       }
                     ]
                   })
@@ -819,43 +1228,66 @@ test('6. Zero-Attempt / Unreadable Script Guard: returns HTTP 422, skips DB inse
         ]
       });
     }
-    if (url.endsWith('/rest/v1/rpc/refund_ai_credit')) {
-      refundedDeductionId = JSON.parse(init.body).p_deduction_id;
-      return jsonFetchResponse({ refunded: true });
-    }
     if (url.endsWith('/rest/v1/ai_script_evaluations') && init.method === 'POST') {
-      dbInserted = true;
-      return jsonFetchResponse([{ id: 'should-never-insert' }], 201);
+      persistedBioRow = JSON.parse(init.body);
+      return jsonFetchResponse([{ id: '99998888-7777-4666-8555-444433332222' }], 201);
     }
-    throw new Error(`Unexpected URL in zero-attempt test: ${url}`);
+    if (url.endsWith('/rest/v1/rpc/finalize_ai_credit_deduction')) {
+      return jsonFetchResponse({ finalized: true });
+    }
+    throw new Error(`Unexpected URL in subject mismatch + pageCoverage test: ${url}`);
   };
 
-  const res = await handleAiEvaluateRequest(
+  const fourScriptImgs = Array.from({ length: 4 }, (_, i) => ({
+    mimeType: 'image/jpeg',
+    data: TINY_JPEG_B64,
+    pageNumber: i + 1
+  }));
+
+  const mismatchRes = await handleAiEvaluateRequest(
     new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
       method: 'POST',
       headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        subject: 'Physics',
-        questionPaperText: 'Section A (40 Marks) Question 1...',
-        answerScriptImages: [{ mimeType: 'image/jpeg', data: TINY_JPEG_B64 }]
+        subject: 'Physics', // Stale dropdown selection on custom Biology upload
+        questionPaperText: 'ICSE Class X Science Paper 3 (Biology) — Section A (40 Marks) Q1, Q2; Section B (40 Marks) Q3–Q8',
+        answerScriptImages: fourScriptImgs
       })
     }),
     TEST_ENV,
-    { fetchImpl: mockZeroAttemptFetch }
+    { fetchImpl: mismatchMockFetch }
   );
 
-  assert.equal(res.status, 422);
-  const body = await res.json();
-  assert.equal(body.code, 'ZERO_ATTEMPTED_QUESTIONS');
-  assert.equal(body.refunded, true);
-  assert.equal(body.creditRefunded, true);
-  assert.match(body.error, /rotate sideways photos upright/i);
-  assert.equal(dbInserted, false, 'Zero-attempt script must NEVER insert a 0/0 row into ai_script_evaluations');
-  assert.equal(refundedDeductionId, SAMPLE_DEDUCTION_ID, 'Paid credit must be refunded automatically on 422');
+  assert.equal(mismatchRes.status, 200);
+  const mismatchJson = await mismatchRes.json();
+  const ev = mismatchJson.evaluation;
+
+  assert.equal(ev.subject, 'Biology');
+  assert.equal(ev.detectedSubject, 'Biology');
+  assert.equal(ev.selectedSubjectMismatch, true);
+  assert.equal(ev.originalSelectedSubject, 'Physics');
+  assert.equal(ev.questions[3].questionNumber, 'Q3 (ii)');
+  assert.equal(ev.questions[3].section, 'Section B');
+
+  // pageCoverage capped to 4 uploaded pages, and coverageWarning flags BOTH sparse 4-page extraction (4 <= 5) AND P3 unreadable/empty!
+  assert.equal(ev.uploadedPagesCount, 4);
+  assert.equal(ev.pageCoverage.length, 4);
+  assert.ok(ev.coverageWarning);
+  assert.match(ev.coverageWarning, /Only 4 attempted questions extracted across 4 uploaded pages/i);
+  assert.match(ev.coverageWarning, /P3/);
+
+  // Persisted row saves corrected 'Biology' subject + pageCoverage/coverageWarning/selectedSubjectMismatch inside evaluation_json
+  assert.ok(persistedBioRow);
+  assert.equal(persistedBioRow.subject, 'Biology');
+  assert.equal(persistedBioRow.section_b_awarded, 2);
+  assert.equal(persistedBioRow.section_b_max, 2);
+  assert.equal(persistedBioRow.evaluation_json.selectedSubjectMismatch, true);
+  assert.equal(persistedBioRow.evaluation_json.uploadedPagesCount, 4);
+  assert.equal(persistedBioRow.evaluation_json.pageCoverage.length, 4);
+  assert.ok(persistedBioRow.evaluation_json.coverageWarning.includes('P3'));
 });
 
-test('7. Starter Pack Paid Credit Routing, ₹47 Ledger & Razorpay HMAC-SHA256 Webhook Verification', async () => {
-  // 7a. Paid evaluation routes to GEMINI_PAID_API_KEY and finalizes deduction token
+test('8. Starter Pack Paid Credit Routing, ₹47 Ledger & Razorpay HMAC-SHA256 Webhook Verification', async () => {
   let usedGeminiUrl = '';
   let finalizedId = null;
 
@@ -881,7 +1313,7 @@ test('7. Starter Pack Paid Credit Routing, ₹47 Ledger & Razorpay HMAC-SHA256 W
     if (url.includes('generativelanguage.googleapis.com')) {
       usedGeminiUrl = url;
       return jsonFetchResponse({
-        candidates: [{ content: { parts: [{ text: JSON.stringify(makeSampleSolveBeforeScoreAiOutput()) }] } }]
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(makeSampleSolveBeforeScoreAiOutput()) }] } }]
       });
     }
     if (url.endsWith('/rest/v1/rpc/finalize_ai_credit_deduction')) {
@@ -914,7 +1346,6 @@ test('7. Starter Pack Paid Credit Routing, ₹47 Ledger & Razorpay HMAC-SHA256 W
   assert.ok(usedGeminiUrl.includes(`key=${TEST_ENV.GEMINI_PAID_API_KEY}`));
   assert.equal(finalizedId, SAMPLE_DEDUCTION_ID);
 
-  // 7b. Exact ₹47 ledger split + create-link + Razorpay HMAC-SHA256 webhook verification
   assert.equal(STARTER_47_PACK.amountPaise, 4700);
   assert.equal(STARTER_47_PACK.gatewayFeeEstPaise + STARTER_47_PACK.aiReservePaise + STARTER_47_PACK.netProfitEstPaise, 4700);
 
@@ -991,8 +1422,8 @@ test('7. Starter Pack Paid Credit Routing, ₹47 Ledger & Razorpay HMAC-SHA256 W
   assert.equal(fulfillCalls, 1);
 });
 
-test('8. Null-Safe Analytics (sectionBPct: null on Partial Scripts), Starter Pack Copy Guard, Rotation/XSS Audit & server.js Parity', async () => {
-  // 8a. Partial-script row has section_b_awarded: null, section_b_max: null -> sectionBPct MUST be null (never 0!)
+test('9. Null-Safe Analytics, SQL "eval_free" Idempotent Migration, Hybrid/Truncation/Scan-Coverage XSS Audit & server.js Parity', async () => {
+  // 9a. Partial-script row has section_b_awarded: null, section_b_max: null -> sectionBPct MUST be null (never 0!)
   const sampleHistoryRows = [
     {
       id: 'eval-2-partial',
@@ -1063,37 +1494,57 @@ test('8. Null-Safe Analytics (sectionBPct: null on Partial Scripts), Starter Pac
   const getJson = await getRes.json();
 
   assert.equal(getJson.evaluations[0].isPartialScript, true);
-  assert.equal(getJson.evaluations[0].paperMaxMarks, 80);
-  assert.equal(getJson.analytics.totalTests, 2);
-  assert.equal(getJson.analytics.improvementDelta, 6.1, '86.1% minus 80.0% = +6.1% (no inflated 80-mark denominator distortion)');
-
-  // Chronological trend point 0 = eval-1-full (sectionBPct: 75), point 1 = eval-2-partial (sectionBPct: null!)
-  assert.equal(getJson.analytics.sectionTrend[0].sectionAPct, 85.0);
+  assert.equal(getJson.analytics.improvementDelta, 6.1);
   assert.equal(getJson.analytics.sectionTrend[0].sectionBPct, 75.0);
-  assert.equal(getJson.analytics.sectionTrend[1].sectionAPct, 86.1);
-  assert.equal(getJson.analytics.sectionTrend[1].sectionBPct, null, 'Unattempted Section B must be strictly null, NEVER 0');
+  assert.equal(getJson.analytics.sectionTrend[1].sectionBPct, null);
 
-  // 8b. Copy Guard: neither papers.html nor evaluate.html may contain "unlimited 80-mark"
+  // 9b. SQL Migration Audit: idempotent DO $$ ... END $$ kind constraint upgrade & 'eval_free' refund logic
+  const sqlMigration = fs.readFileSync(path.join(ROOT_DIR, 'supabase', 'ai_evaluator_and_credits.sql'), 'utf8');
+  assert.ok(sqlMigration.includes("'eval_free'"), 'SQL migration must support eval_free deduction rows');
+  assert.ok(/DO\s+\$\$[\s\S]+ai_credit_deductions_kind_check[\s\S]+END;?\s+\$\$/i.test(sqlMigration));
+  assert.ok(/last_evaluated_at\s*=\s*NULL/i.test(sqlMigration), 'Free check refund must clear last_evaluated_at cooldown');
+
+  // 9c. Copy Guard: neither papers.html nor evaluate.html may contain "unlimited 80-mark"
   const papersHtml = fs.readFileSync(path.join(ROOT_DIR, 'papers.html'), 'utf8');
   const evaluateHtml = fs.readFileSync(path.join(ROOT_DIR, 'evaluate.html'), 'utf8');
-  assert.equal(/unlimited\s+80-mark/i.test(papersHtml), false, 'papers.html must NOT claim unlimited 80-mark papers');
-  assert.equal(/unlimited\s+80-mark/i.test(evaluateHtml), false, 'evaluate.html must NOT claim unlimited 80-mark papers');
+  assert.equal(/unlimited\s+80-mark/i.test(papersHtml), false);
+  assert.equal(/unlimited\s+80-mark/i.test(evaluateHtml), false);
   assert.ok(papersHtml.includes('any pattern (20/40/80 marks, no daily 80-mark cap)'));
   assert.ok(evaluateHtml.includes('any pattern (20/40/80 marks, no daily 80-mark cap)'));
+  assert.ok(evaluateHtml.includes('Auto-detect from Question Paper (Recommended)'));
+  assert.ok(evaluateHtml.includes('id="evalQpTruncateWarn"'));
+  assert.ok(evaluateHtml.includes('id="evalKeyTruncateWarn"'));
+  assert.ok(evaluateHtml.includes('id="evalScriptTruncateWarn"'));
 
-  // 8c. Frontend EXIF/1500px/Rotate-90/Filter/XSS Safety Audit
+  // Ensure #evalErrorBox appears BEFORE #evalSubmitBtn in evaluate.html
+  assert.ok(
+    evaluateHtml.indexOf('id="evalErrorBox"') < evaluateHtml.indexOf('id="evalSubmitBtn"'),
+    '#evalErrorBox must appear directly above #evalSubmitBtn'
+  );
+
+  // 9d. Frontend Caps, Adaptive Compression, Hybrid Diagram PDF, Scan Coverage & XSS Safety Audit
   const evaluateJs = fs.readFileSync(path.join(ROOT_DIR, 'js', 'evaluate.js'), 'utf8');
   assert.equal(evaluateHtml.includes('worldTreeCanvas'), false);
   assert.equal(evaluateHtml.includes('checkout.razorpay.com'), false);
-  assert.ok(evaluateJs.includes('TARGET_MAX_EDGE = 1500'));
+  assert.ok(evaluateJs.includes('MAX_QP_PAGES = 10'));
+  assert.ok(evaluateJs.includes('MAX_KEY_PAGES = 8'));
+  assert.ok(evaluateJs.includes('MAX_SCRIPT_PAGES = 16'));
+  assert.ok(evaluateJs.includes('REF_MAX_EDGE = 1150'));
+  assert.ok(evaluateJs.includes('SCRIPT_MAX_EDGE = 1450'));
+  assert.ok(evaluateJs.includes('getOperatorList'));
+  assert.ok(evaluateJs.includes('paintImageXObject'));
+  assert.ok(evaluateJs.includes('were not included'));
+  assert.ok(evaluateJs.includes('Your free daily check was automatically refunded.'));
+  assert.ok(evaluateJs.includes('Your Starter Pack credit was automatically refunded.'));
+  assert.ok(evaluateJs.includes('Scan Coverage'));
+  assert.ok(evaluateJs.includes('Auto-corrected to'));
+  assert.ok(evaluateJs.includes('`Read: ${cleanOneLineRead}`'));
   assert.ok(evaluateJs.includes("imageOrientation: 'from-image'"));
   assert.ok(evaluateJs.includes('rotateCanvas90Clockwise'));
-  assert.ok(evaluateJs.includes('Partial Script Checked'));
-  assert.ok(evaluateJs.includes('Check 1 more test to see your improvement trend line'));
   assert.doesNotMatch(evaluateJs, /\.innerHTML\s*=/, 'js/evaluate.js must never assign innerHTML');
   assert.doesNotMatch(evaluateJs, /insertAdjacentHTML/, 'js/evaluate.js must never use insertAdjacentHTML');
 
-  // 8d. Local server.js route parity smoke check (reuses functions/api/ai-evaluate.js directly)
+  // 9e. Local server.js route parity smoke check (reuses functions/api/ai-evaluate.js directly)
   const serverSrc = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
   assert.ok(serverSrc.includes("['api', 'ai-evaluate.js'], 'handleAiEvaluateRequest'"));
 

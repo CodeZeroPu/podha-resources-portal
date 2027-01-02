@@ -2036,6 +2036,31 @@ html.reduce-glass .obs-fresh-toggle {
   }
 }
 
+/* Evaluator Error Alert Card, Scan Coverage Receipt & Inline Read Preview */
+.eval-error-alert {
+  box-shadow:
+    0 0 0 1px rgba(251, 113, 133, 0.22),
+    0 14px 32px -12px rgba(0, 0, 0, 0.78);
+}
+
+.eval-coverage-card {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 1rem;
+}
+
+.eval-coverage-card--warn {
+  background: rgba(245, 158, 11, 0.06);
+  border-color: rgba(251, 191, 36, 0.34);
+}
+
+.eval-read-preview {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ==========================================================================
    11. BULLETPROOF A4 PRINT / SAVE AS PDF (ONLY #aiPaperSheet — 2–5 PAGES)
    ========================================================================== */

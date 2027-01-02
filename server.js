@@ -1320,7 +1320,7 @@ const server = http.createServer((req, res) => {
   // --- API: GET, POST & DELETE /api/ai-evaluate (Signed-In CISCE Handwritten Script Evaluator & Analytics) ---
   if (pathname === '/api/ai-evaluate' && (req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE')) {
     if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.aiEvaluate)) return;
-    dispatchPagesFunction(req, res, reqUrl, ['api', 'ai-evaluate.js'], 'handleAiEvaluateRequest', Math.floor(7.6 * 1024 * 1024));
+    dispatchPagesFunction(req, res, reqUrl, ['api', 'ai-evaluate.js'], 'handleAiEvaluateRequest', Math.floor(10 * 1024 * 1024));
     return;
   }
 
