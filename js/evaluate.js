@@ -31,6 +31,15 @@
   const SCRIPT_PRIMARY_QUALITY = 0.78;
   const SCRIPT_STEPDOWN_QUALITY = 0.62;
 
+  // Multi-image (>= 9 attached images across QP + Key + Script) Vision TPM reduction tier
+  const MULTI_IMAGE_TPM_COUNT_THRESHOLD = 9;
+  const MULTI_REF_MAX_EDGE = 960;
+  const MULTI_REF_QUALITY = 0.64;
+  const MULTI_SCRIPT_MAX_EDGE = 1200;
+  const MULTI_SCRIPT_QUALITY = 0.72;
+  const MULTI_SCRIPT_STEPDOWN_QUALITY = 0.60;
+  const MULTI_COMBINED_BASE64_THRESHOLD = Math.floor(3.8 * 1024 * 1024);
+
   const REF_STEPDOWN_BASE64_THRESHOLD = Math.floor(5.2 * 1024 * 1024);
   const SCRIPT_STEPDOWN_BASE64_THRESHOLD = Math.floor(6.0 * 1024 * 1024);
   const TARGET_COMBINED_BASE64_BUDGET = Math.floor(6.5 * 1024 * 1024);
@@ -263,6 +272,19 @@
     bodyText.textContent = String(msg);
     box.appendChild(bodyText);
 
+    const errCodeStr = options && typeof options.errorCode === 'string' ? options.errorCode.trim() : '';
+    const detailStr = options && typeof options.detail === 'string' ? options.detail.trim() : '';
+    if (errCodeStr || detailStr) {
+      const refLine = document.createElement('div');
+      refLine.className = 'font-mono text-[10.5px] text-rose-200/75 break-words';
+      if (errCodeStr && detailStr) {
+        refLine.textContent = `Ref: ${errCodeStr} \u00B7 ${detailStr}`;
+      } else {
+        refLine.textContent = `Ref: ${errCodeStr || detailStr}`;
+      }
+      box.appendChild(refLine);
+    }
+
     if (options && options.refunded) {
       const refundPill = document.createElement('div');
       refundPill.className = 'rounded-xl bg-emerald-500/15 border border-emerald-400/35 px-3 py-2 text-[11.5px] font-semibold text-emerald-200';
@@ -461,13 +483,25 @@
     };
   }
 
+  function getTotalAttachedImageCount() {
+    return uploadedQpPages.length + uploadedKeyPages.length + scriptPages.length;
+  }
+
   function rotatePageEntryInPlace(pageEntry) {
     if (!pageEntry || !pageEntry.canvas) return;
     const rotatedCanvas = rotateCanvas90Clockwise(pageEntry.canvas);
     const isRef = pageEntry.kind === 'ref';
-    const quality = isRef
-      ? (pageEntry.recompressed ? REF_STEPDOWN_QUALITY : REF_PRIMARY_QUALITY)
-      : (pageEntry.recompressed ? SCRIPT_STEPDOWN_QUALITY : SCRIPT_PRIMARY_QUALITY);
+    const isMultiTier = getTotalAttachedImageCount() >= MULTI_IMAGE_TPM_COUNT_THRESHOLD;
+    let quality;
+    if (isMultiTier) {
+      quality = isRef
+        ? MULTI_REF_QUALITY
+        : (pageEntry.multiStepdown ? MULTI_SCRIPT_STEPDOWN_QUALITY : MULTI_SCRIPT_QUALITY);
+    } else {
+      quality = isRef
+        ? (pageEntry.recompressed ? REF_STEPDOWN_QUALITY : REF_PRIMARY_QUALITY)
+        : (pageEntry.recompressed ? SCRIPT_STEPDOWN_QUALITY : SCRIPT_PRIMARY_QUALITY);
+    }
     const encoded = canvasToJpegPayload(rotatedCanvas, quality);
     pageEntry.canvas = rotatedCanvas;
     pageEntry.mimeType = encoded.mimeType;
@@ -676,15 +710,17 @@
   }
 
   /**
-   * Smart adaptive JPEG recompression targeting <= 6.5 MB combined base64 (safely below 7.5 MB server limit):
-   *  - Reference (QP / Key) pages step down to 0.58 when > 6 pages or total > 5.2 MB
-   *  - Answer Script pages step down from 0.78 -> 0.62 when total nears 6.0 MB
-   *  - Final emergency compact pass ensures 26–34 dense pages still fit <= 6.5 MB
+   * Smart adaptive JPEG recompression:
+   *  - Multi-image Vision TPM protection: whenever total attached images (QP + Key + Script) >= 9,
+   *    auto-scales QP/Key images to maxEdge: 960px (quality 0.64) and Script images to maxEdge: 1200px
+   *    (quality 0.72, stepping down to 0.60 if combined base64 exceeds 3.8 MB).
+   *  - Standard (< 9 images) tier: QP/Key 1150px @ 0.72 -> 0.58; Script 1450px @ 0.78 -> 0.62.
+   *  - Emergency ceiling keeps combined base64 <= 6.5 MB (safely below 7.5 MB server limit).
    */
   function applyAdaptiveRecompressionIfNeeded() {
     const stepDownList = (list, maxEdge, quality, markFlag = 'recompressed') => {
       list.forEach(pg => {
-        if (pg.canvas && !pg[markFlag]) {
+        if (pg.canvas && (!pg[markFlag] || pg.canvas.width > maxEdge || pg.canvas.height > maxEdge)) {
           const targetCanvas = (pg.canvas.width > maxEdge || pg.canvas.height > maxEdge)
             ? renderSourceToCompressedCanvas(pg.canvas, pg.canvas.width, pg.canvas.height, maxEdge)
             : pg.canvas;
@@ -697,27 +733,37 @@
       });
     };
 
-    if (uploadedQpPages.length > 6) {
-      stepDownList(uploadedQpPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
-    }
-    if (uploadedKeyPages.length > 6) {
-      stepDownList(uploadedKeyPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
-    }
+    if (getTotalAttachedImageCount() >= MULTI_IMAGE_TPM_COUNT_THRESHOLD) {
+      stepDownList(uploadedQpPages, MULTI_REF_MAX_EDGE, MULTI_REF_QUALITY, 'multiScaled');
+      stepDownList(uploadedKeyPages, MULTI_REF_MAX_EDGE, MULTI_REF_QUALITY, 'multiScaled');
+      stepDownList(scriptPages, MULTI_SCRIPT_MAX_EDGE, MULTI_SCRIPT_QUALITY, 'multiScaled');
 
-    if (getTotalBase64Chars() > REF_STEPDOWN_BASE64_THRESHOLD) {
-      stepDownList(uploadedQpPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
-      stepDownList(uploadedKeyPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
-    }
+      if (getTotalBase64Chars() > MULTI_COMBINED_BASE64_THRESHOLD) {
+        stepDownList(scriptPages, MULTI_SCRIPT_MAX_EDGE, MULTI_SCRIPT_STEPDOWN_QUALITY, 'multiStepdown');
+      }
+    } else {
+      if (uploadedQpPages.length > 6) {
+        stepDownList(uploadedQpPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
+      }
+      if (uploadedKeyPages.length > 6) {
+        stepDownList(uploadedKeyPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
+      }
 
-    if (getTotalBase64Chars() > SCRIPT_STEPDOWN_BASE64_THRESHOLD) {
-      stepDownList(scriptPages, SCRIPT_MAX_EDGE, SCRIPT_STEPDOWN_QUALITY);
+      if (getTotalBase64Chars() > REF_STEPDOWN_BASE64_THRESHOLD) {
+        stepDownList(uploadedQpPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
+        stepDownList(uploadedKeyPages, REF_MAX_EDGE, REF_STEPDOWN_QUALITY);
+      }
+
+      if (getTotalBase64Chars() > SCRIPT_STEPDOWN_BASE64_THRESHOLD) {
+        stepDownList(scriptPages, SCRIPT_MAX_EDGE, SCRIPT_STEPDOWN_QUALITY);
+      }
     }
 
     if (getTotalBase64Chars() > TARGET_COMBINED_BASE64_BUDGET) {
-      stepDownList(uploadedQpPages, 1020, 0.50, 'deepCompressed');
-      stepDownList(uploadedKeyPages, 1020, 0.50, 'deepCompressed');
+      stepDownList(uploadedQpPages, 960, 0.50, 'deepCompressed');
+      stepDownList(uploadedKeyPages, 960, 0.50, 'deepCompressed');
       if (getTotalBase64Chars() > TARGET_COMBINED_BASE64_BUDGET) {
-        stepDownList(scriptPages, 1280, 0.55, 'deepCompressed');
+        stepDownList(scriptPages, 1200, 0.55, 'deepCompressed');
       }
     }
   }
@@ -1069,22 +1115,8 @@
       numTag.className = 'absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 border border-white/15 font-mono tabular-nums text-[10px] font-bold text-[#f4f5f4]';
       numTag.textContent = `P${idx + 1}`;
 
-      const rotOverlayBtn = document.createElement('button');
-      rotOverlayBtn.type = 'button';
-      rotOverlayBtn.className = 'absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 hover:bg-black border border-[#2dd4bf]/40 font-mono text-[10.5px] font-bold text-[#2dd4bf] lg-spring';
-      rotOverlayBtn.title = 'Rotate 90\u00B0 clockwise';
-      rotOverlayBtn.setAttribute('aria-label', `Rotate page ${idx + 1} 90 degrees clockwise`);
-      rotOverlayBtn.textContent = '\u21BB';
-      rotOverlayBtn.addEventListener('click', () => {
-        rotatePageEntryInPlace(pg);
-        applyAdaptiveRecompressionIfNeeded();
-        renderScriptThumbnails();
-        renderQuotaAndStarterPack();
-      });
-
       imgWrap.appendChild(img);
       imgWrap.appendChild(numTag);
-      imgWrap.appendChild(rotOverlayBtn);
 
       const controls = document.createElement('div');
       controls.className = 'flex items-center justify-between gap-1';
@@ -2488,6 +2520,8 @@
         showEvalError(
           (data && data.error) || 'Could not evaluate answer script right now.',
           {
+            errorCode: (data && (data.errorCode || data.code)) || '',
+            detail: (data && data.detail) || '',
             refunded: wasRefunded,
             billingSource: (data && data.billingSource) || 'free',
             scrollIntoView: true

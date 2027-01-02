@@ -25,6 +25,7 @@ import {
   sanitizeErrorMessage
 } from '../_shared.js';
 import {
+  DEFAULT_GEMINI_MODELS,
   extractBearerToken,
   extractJsonFromModelText,
   fetchUserAiWallet,
@@ -39,11 +40,7 @@ export const GLOBAL_EVAL_LIMIT = 150;
 export const EVAL_COOLDOWN_SECONDS = 30;
 export const EVAL_MAX_OUTPUT_TOKENS = 16384;
 
-export const DEFAULT_EVAL_MODELS = Object.freeze([
-  'gemini-3.8-flash',
-  'gemini-3.6-flash',
-  'gemini-3.5-flash-lite'
-]);
+export const DEFAULT_EVAL_MODELS = DEFAULT_GEMINI_MODELS;
 
 export const MAX_QP_IMAGES = 10;
 export const MAX_KEY_IMAGES = 8;
@@ -162,13 +159,14 @@ export function resolveCanonicalIcseSubject(rawInput) {
 }
 
 /**
- * Resolves the ordered, deduplicated Gemini Vision model chain for script evaluation:
- * [env.GEMINI_EVAL_MODEL, env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']
+ * Resolves the ordered, deduplicated Gemini Vision model chain for script evaluation,
+ * synced with functions/api/ai-paper.js:
+ * [env.GEMINI_EVAL_MODEL, env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash']
  */
 export function resolveEvaluatorModelChain(env = {}) {
   const candidates = [
-    env && typeof env.GEMINI_EVAL_MODEL === 'string' ? env.GEMINI_EVAL_MODEL.trim() : '',
-    env && typeof env.GEMINI_MODEL === 'string' ? env.GEMINI_MODEL.trim() : '',
+    env && typeof env.GEMINI_EVAL_MODEL === 'string' ? cleanSingleLine(env.GEMINI_EVAL_MODEL, 80) : '',
+    env && typeof env.GEMINI_MODEL === 'string' ? cleanSingleLine(env.GEMINI_MODEL, 80) : '',
     ...DEFAULT_EVAL_MODELS
   ];
   const seen = new Set();
@@ -179,6 +177,38 @@ export function resolveEvaluatorModelChain(env = {}) {
     ordered.push(model);
   }
   return ordered;
+}
+
+/**
+ * Strips API keys, auth tokens, and full upstream URLs from diagnostic detail strings and error logs.
+ */
+export function sanitizeDiagnosticDetail(rawMsg, env = {}, maxLen = 150) {
+  let text = sanitizeErrorMessage(String(rawMsg || ''));
+  const secretValues = [
+    env && env.GEMINI_API_KEY,
+    env && env.GEMINI_PAID_API_KEY,
+    env && env.SUPABASE_ANON_KEY,
+    env && env.SUPABASE_PUBLISHABLE_KEY,
+    env && env.SUPABASE_SERVICE_ROLE_KEY
+  ]
+    .map(v => (typeof v === 'string' ? v.trim() : ''))
+    .filter(v => v.length >= 6);
+
+  for (const secret of secretValues) {
+    text = text.split(secret).join('[REDACTED]');
+  }
+
+  text = text
+    .replace(/https?:\/\/[^\s)'"]+/gi, '[REDACTED_URL]')
+    .replace(/AIza[0-9A-Za-z_-]{16,}/g, '[REDACTED_KEY]')
+    .replace(/sb_(?:secret|publishable)_[A-Za-z0-9_-]+/gi, '[REDACTED_KEY]')
+    .replace(/([?&](?:key|api_key|apikey|token)=)[^&\s)'"]+/gi, '$1[REDACTED]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return text.slice(0, maxLen) || 'Upstream evaluation error';
 }
 
 /**
@@ -531,7 +561,7 @@ export function buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePape
     '',
     `REQUESTED SUBJECT: ${subjectPromptLine}`,
     `CANONICAL ICSE SUBJECTS: ${CANONICAL_ICSE_SUBJECTS.join(', ')}`,
-    `REQUESTED PAPER LABEL: ${effectiveTitle}`,
+    `REQUESTED PAPER LABEL (DISPLAY LABEL ONLY \u2014 NEVER USE AS SUBJECT EVIDENCE): ${effectiveTitle}`,
     `UPLOADED HANDWRITTEN SCRIPT PAGES: ${scriptCount} (Page 1 through Page ${scriptCount})`,
     '',
     'STRICT INPUT SEPARATION, EXHAUSTIVE COVERAGE & EXAMINER RULES:',
@@ -541,11 +571,15 @@ export function buildCisceEvaluatorMultimodalParts(cleanInput, fetchedSourcePape
     '4. SOLVE-BEFORE-SCORE ORDERING: For every question, you MUST first transcribe the exact handwritten text into "studentAnswerTranscription", independently determine the true CISCE answer into "verifiedCorrectAnswer" (using both reference text and attached diagram images), and write "comparisonVerdict" BEFORE deciding "awardedMarks".',
     '5. ANTI-MONOLOGUE RULE: NEVER output chain-of-thought or self-correction monologues inside "feedback" or "examinerSummary". FORBIDDEN phrases include "Wait", "Wait!", "Let\'s re-verify", "Actually", "On second thought", or writing "Incorrect" followed by "Awarding full mark". All verification happens in "verifiedCorrectAnswer" + "comparisonVerdict"; "feedback" must be final, authoritative, and 100% consistent with "awardedMarks".',
     '6. MCQ GRADING RULE: For 1-mark MCQs ("isMcq": true or 1-mark objective choice), grading is strictly binary (0 or full mark, never half-marks). If the student wrote the correct option letter OR the exact correct final value/option text, award full marks. NEVER set "mistakeType" to "missing_keywords" and NEVER populate "missingKeywords" on an MCQ.',
-    '7. CISCE SCIENCE, BIOLOGY & MATHEMATICS ACCURACY REFERENCE RULES:',
+    '7. DIAGRAM LETTER / NUMBER MAPPING RULE: Whenever a Question Paper item asks students to match functions, structures, or descriptions to labeled letters or numbers on a diagram (e.g. a\u2013e, 1\u20135, A\u2013E), FIRST inspect the Question Paper diagram image to map every label/pointer to the exact anatomical or scientific part it points to, THEN grade the student\'s written letter/number against that mapped label (NEVER mark a student\'s letter wrong simply by comparing the letter string against the part name). State both the label and part name in "verifiedCorrectAnswer" (e.g. "(label) \u2014 Part Name"). If a diagram label is genuinely unreadable in the scan, explicitly note that instead of guessing wrong.',
+    '8. EXACT QUESTION-NUMBER LOCK ON MCQs & SHORT ANSWERS: Always anchor each "questionNumber" strictly to the exact question text printed under that number in the Question Paper\u2014even if the student accidentally wrote the answer to a neighboring subpart under that number. NEVER blend two adjacent questions together, and NEVER invent an option letter or option text that is not printed in the Question Paper.',
+    '9. STRICT SECTION B & MULTI-MARK AUDIT (NO RUBBER-STAMPING): Apply the same strict CISCE Board marking rigor to Section B (2-mark, 3-mark, and 5-mark structured answers) as Section A. Verify every factual claim, scientific term, hormone/organ/law name, diagram label, and cause-effect statement in each multi-mark answer individually. Award partial marks (e.g., half or 1 mark off) whenever an answer mixes up two concepts, includes an incorrect extra claim, misses a mandatory CISCE keyword, or gives an imprecise definition\u2014NEVER rubber-stamp Section B full marks just because the handwriting is neat or long.',
+    '10. IGNORE MISLEADING PAPER TITLES FOR SUBJECT FEEDBACK: Treat the user-supplied "paperTitle" / REQUESTED PAPER LABEL purely as a display label, NEVER as evidence of the subject. Base "detectedSubject", "subject", "chapter", "repeatedPatterns" (mistakeInsights), "weakChapters", and "examinerSummary" (examinerRemarks) 100% on the actual Question Paper and Answer Script content (never mention chemistry equations, physics units, etc. when evaluating a Biology or non-matching subject paper).',
+    '11. CISCE SCIENCE, BIOLOGY & MATHEMATICS ACCURACY REFERENCE RULES:',
     '   - Match the exact Section printed on the Question Paper (e.g., ICSE Biology Section A is Q1\u2013Q2 and Section B starts at Q3; Physics/Chemistry Section A is Q1\u2013Q3 and Section B starts at Q4).',
     '   - Reflection vs. refraction at normal incidence (i = 0\u00B0): plane-mirror reflection reverses the ray (\u03B4 = 180\u00B0), whereas refraction at normal incidence passes undeviated (\u03B4 = 0\u00B0).',
     '   - Lens power: P = 1 / f(m) (+ for convex/converging, - for concave/diverging); e.g., P = +2.5 D => f = +0.4 m = +40 cm.',
-    '   - Award step marks fairly on 2-4 mark structured questions and diagram questions (neat proportions, required labels/arrows, correct formula + substitution + SI unit); check mandatory CISCE definition keywords ONLY on theory/definition questions (NOT MCQs).',
+    '   - Check mandatory CISCE definition keywords ONLY on theory/definition questions (NOT MCQs).',
     '   - Use clean Unicode scientific notation (H\u2082O, Cu\u00B2\u207A, SO\u2084\u00B2\u207B, x\u00B2, kg m\u00B2 s\u207B\u00B2, \u00B0C, \u03A9, \u2192, \u21CC, \u03BC / n) \u2014 never raw ASCII underscores like n_water or raw LaTeX backslashes.',
     '',
     'OUTPUT CONTRACT \u2014 Return ONLY a single valid JSON object matching these exact keys and abstract types (no markdown fences, no extra top-level score totals):',
@@ -1599,6 +1633,34 @@ async function insertEvaluationRow(record, accessToken, sbConfig, fetchImpl) {
   return Array.isArray(rows) && rows[0] && typeof rows[0].id === 'string' ? rows[0].id : null;
 }
 
+const RETRYABLE_GEMINI_HTTP_STATUSES = new Set([404, 429, 500, 502, 503, 504]);
+
+function mapHttpStatusToDiagnosticCode(status) {
+  if (status === 429) return 'GEMINI_429';
+  if (status === 404) return 'GEMINI_404';
+  if (status === 504) return 'GEMINI_TIMEOUT';
+  return 'GEMINI_503';
+}
+
+function extractShortUpstreamErrorSummary(rawBodyText) {
+  const raw = String(rawBodyText || '').trim();
+  if (!raw) return '';
+  try {
+    const parsed = JSON.parse(raw);
+    const errObj = parsed && typeof parsed.error === 'object' ? parsed.error : null;
+    if (errObj) {
+      const statusTag = typeof errObj.status === 'string' ? errObj.status.trim() : '';
+      const msg = typeof errObj.message === 'string' ? errObj.message.trim() : '';
+      if (statusTag && msg) return `${statusTag}: ${msg.slice(0, 100)}`;
+      if (msg) return msg.slice(0, 110);
+      if (statusTag) return statusTag;
+    }
+  } catch {
+    // non-JSON upstream body
+  }
+  return raw.slice(0, 110);
+}
+
 export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSourcePaper, env = {}, fetchImpl = fetch, options = {}) {
   const usePaidKey = options && options.billingSource === 'paid';
   const apiKey = usePaidKey
@@ -1608,6 +1670,8 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
   if (!apiKey) {
     const err = new Error('AI script evaluation is not configured on this server.');
     err.code = 'MISSING_GEMINI_KEY';
+    err.errorCode = 'MISSING_GEMINI_KEY';
+    err.detail = 'Missing Gemini API key configuration';
     err.statusCode = 503;
     throw err;
   }
@@ -1630,7 +1694,7 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
   };
 
   let lastStatus = 0;
-  let lastReason = '';
+  let lastDetail = '';
   let lastErrorCode = '';
 
   for (let idx = 0; idx < models.length; idx++) {
@@ -1650,28 +1714,44 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
         body: JSON.stringify(requestPayload)
       });
     } catch (netErr) {
-      lastStatus = 503;
-      lastErrorCode = 'GEMINI_NETWORK_ERROR';
-      lastReason = sanitizeErrorMessage((netErr && netErr.message) || 'Network error');
+      lastStatus = 504;
+      lastErrorCode = 'GEMINI_TIMEOUT';
+      lastDetail = sanitizeDiagnosticDetail(
+        `${model} network/timeout (${(netErr && netErr.message) || 'fetch failed'})`,
+        env
+      );
+      console.error(`[ai-evaluate] ${lastErrorCode} on ${model}: ${lastDetail}`);
       if (idx < models.length - 1) continue;
       break;
     }
 
-    if (res.status === 404 || res.status === 503) {
+    if (RETRYABLE_GEMINI_HTTP_STATUSES.has(res.status)) {
+      const errBody = await res.text().catch(() => '');
+      const shortSummary = extractShortUpstreamErrorSummary(errBody);
       lastStatus = res.status;
-      lastErrorCode = 'GEMINI_MODELS_EXHAUSTED';
-      lastReason = `Model ${model} unavailable (${res.status})`;
+      lastErrorCode = mapHttpStatusToDiagnosticCode(res.status);
+      lastDetail = sanitizeDiagnosticDetail(
+        `${model} HTTP ${res.status}${shortSummary ? ` (${shortSummary})` : ''}`,
+        env
+      );
+      console.error(`[ai-evaluate] ${lastErrorCode} on ${model}: ${lastDetail}`);
       if (idx < models.length - 1) continue;
       break;
     }
 
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
-      const err = new Error(
-        sanitizeErrorMessage(`Gemini evaluation failed (${res.status})${errBody ? `: ${errBody.slice(0, 160)}` : ''}`)
+      const shortSummary = extractShortUpstreamErrorSummary(errBody);
+      const safeDetail = sanitizeDiagnosticDetail(
+        `${model} HTTP ${res.status}${shortSummary ? ` (${shortSummary})` : ''}`,
+        env
       );
-      err.code = 'GEMINI_UPSTREAM_ERROR';
-      err.statusCode = res.status === 429 ? 503 : 502;
+      console.error(`[ai-evaluate] GEMINI_503 on ${model}: ${safeDetail}`);
+      const err = new Error(safeDetail);
+      err.errorCode = 'GEMINI_503';
+      err.code = 'GEMINI_503';
+      err.detail = safeDetail;
+      err.statusCode = 502;
       throw err;
     }
 
@@ -1692,28 +1772,27 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
       .join('')
       .trim();
 
-    // Explicit MAX_TOKENS / JSON truncation detection -> retry next fallback model before returning 502 & refunding
+    // Explicit MAX_TOKENS truncation detection -> retry next fallback model before returning 502 & refunding
     if (finishReason === 'MAX_TOKENS') {
       lastStatus = 502;
-      lastErrorCode = 'MAX_TOKENS_TRUNCATED';
-      lastReason = `Model ${model} truncated output at MAX_TOKENS`;
+      lastErrorCode = 'GEMINI_TRUNCATED';
+      lastDetail = sanitizeDiagnosticDetail(`${model} hit MAX_TOKENS (${EVAL_MAX_OUTPUT_TOKENS})`, env);
+      console.error(`[ai-evaluate] ${lastErrorCode} on ${model}: ${lastDetail}`);
       if (idx < models.length - 1) continue;
-      const truncErr = new Error('The AI response was truncated on this large script. Please try evaluating in 2 batches or retry.');
-      truncErr.code = 'MAX_TOKENS_TRUNCATED';
-      truncErr.statusCode = 502;
-      throw truncErr;
+      break;
     }
 
     const parsedJson = extractJsonFromModelText(combinedText);
     if (!parsedJson) {
       lastStatus = 502;
-      lastErrorCode = 'INVALID_AI_JSON';
-      lastReason = `Model ${model} returned truncated or non-JSON output`;
+      lastErrorCode = 'GEMINI_BAD_JSON';
+      lastDetail = sanitizeDiagnosticDetail(
+        `${model} returned malformed JSON${finishReason ? ` (finishReason=${finishReason})` : ''}`,
+        env
+      );
+      console.error(`[ai-evaluate] ${lastErrorCode} on ${model}: ${lastDetail}`);
       if (idx < models.length - 1) continue;
-      const parseErr = new Error('AI evaluation output was truncated or malformed JSON.');
-      parseErr.code = 'INVALID_AI_JSON';
-      parseErr.statusCode = 502;
-      throw parseErr;
+      break;
     }
 
     const reconciled = reconcileEvaluationReport(parsedJson, {
@@ -1727,11 +1806,24 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
     });
 
     if (!reconciled.ok) {
-      const err = new Error(reconciled.error || 'Evaluation failed deterministic reconciliation.');
-      err.code = reconciled.code || 'INVALID_AI_SCHEMA';
-      err.statusCode = reconciled.statusCode || 502;
-      err.zeroAttempted = Boolean(reconciled.zeroAttempted);
-      throw err;
+      if (reconciled.zeroAttempted) {
+        const err = new Error(reconciled.error || ZERO_ATTEMPTED_ERROR_MESSAGE);
+        err.code = 'ZERO_ATTEMPTED_QUESTIONS';
+        err.errorCode = 'ZERO_ATTEMPTED_QUESTIONS';
+        err.detail = '0 matching attempted answers detected on uploaded pages';
+        err.statusCode = 422;
+        err.zeroAttempted = true;
+        throw err;
+      }
+      lastStatus = 502;
+      lastErrorCode = 'GEMINI_BAD_JSON';
+      lastDetail = sanitizeDiagnosticDetail(
+        `${model} schema invalid (${reconciled.error || 'invalid evaluation shape'})`,
+        env
+      );
+      console.error(`[ai-evaluate] ${lastErrorCode} on ${model}: ${lastDetail}`);
+      if (idx < models.length - 1) continue;
+      break;
     }
 
     return {
@@ -1740,11 +1832,16 @@ export async function evaluateScriptWithGeminiFallback(cleanInput, fetchedSource
     };
   }
 
-  const exhaustedErr = new Error(
-    sanitizeErrorMessage(lastReason || `All Gemini fallback models failed (last status ${lastStatus || 503}).`)
+  const finalErrorCode = lastErrorCode || 'GEMINI_503';
+  const finalDetail = sanitizeDiagnosticDetail(
+    lastDetail || `All ${models.length} fallback models failed (last status ${lastStatus || 503})`,
+    env
   );
-  exhaustedErr.code = lastErrorCode || 'GEMINI_MODELS_EXHAUSTED';
-  exhaustedErr.statusCode = lastStatus === 502 ? 502 : 503;
+  const exhaustedErr = new Error(finalDetail);
+  exhaustedErr.errorCode = finalErrorCode;
+  exhaustedErr.code = finalErrorCode;
+  exhaustedErr.detail = finalDetail;
+  exhaustedErr.statusCode = (finalErrorCode === 'GEMINI_TRUNCATED' || finalErrorCode === 'GEMINI_BAD_JSON') ? 502 : 503;
   throw exhaustedErr;
 }
 
@@ -1966,7 +2063,9 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
       return jsonResponse(
         {
           error: ZERO_ATTEMPTED_ERROR_MESSAGE,
+          errorCode: 'ZERO_ATTEMPTED_QUESTIONS',
           code: 'ZERO_ATTEMPTED_QUESTIONS',
+          detail: '0 readable attempted answers matched this question paper',
           refunded: Boolean(refundOk),
           creditRefunded: Boolean(refundOk),
           billingSource,
@@ -1977,17 +2076,31 @@ export async function handleAiEvaluateRequest(request, env = {}, options = {}) {
     }
 
     const status = evalErr && Number.isInteger(evalErr.statusCode) ? evalErr.statusCode : 502;
+    const errorCode = (evalErr && (evalErr.errorCode || evalErr.code)) || 'GEMINI_503';
+    const safeDetail = sanitizeDiagnosticDetail(
+      (evalErr && (evalErr.detail || evalErr.message)) || 'Upstream evaluation error',
+      env
+    );
+
     let safeError = 'AI script evaluator is temporarily busy. Please try again in a moment.';
-    if (evalErr && evalErr.code === 'MAX_TOKENS_TRUNCATED') {
+    if (errorCode === 'GEMINI_429') {
+      safeError = 'AI vision quota is experiencing high traffic right now. Please wait 20\u201330 seconds and tap Evaluate Answer Script to retry.';
+    } else if (errorCode === 'GEMINI_TRUNCATED') {
       safeError = 'The AI response hit the output length limit on this large script. Please retry or check Section A and Section B separately.';
-    } else if (evalErr && (evalErr.code === 'INVALID_AI_JSON' || evalErr.code === 'INVALID_AI_SCHEMA')) {
+    } else if (errorCode === 'GEMINI_BAD_JSON') {
       safeError = 'The AI returned an incomplete evaluation report. Please try evaluating again.';
+    } else if (errorCode === 'GEMINI_TIMEOUT') {
+      safeError = 'The AI vision request timed out on this upload. Please retry in a moment.';
+    } else if (errorCode === 'GEMINI_404') {
+      safeError = 'Configured AI vision model was unavailable. Please retry shortly.';
     }
 
     return jsonResponse(
       {
         error: safeError,
-        code: (evalErr && evalErr.code) || 'EVALUATION_FAILED',
+        errorCode,
+        code: errorCode,
+        detail: safeDetail,
         refunded: Boolean(refundOk),
         creditRefunded: Boolean(refundOk),
         billingSource,

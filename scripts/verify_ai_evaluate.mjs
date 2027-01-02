@@ -30,6 +30,7 @@ import {
   GLOBAL_EVAL_LIMIT,
   EVAL_COOLDOWN_SECONDS,
   EVAL_MAX_OUTPUT_TOKENS,
+  DEFAULT_EVAL_MODELS,
   MAX_QP_IMAGES,
   MAX_KEY_IMAGES,
   MAX_SCRIPT_IMAGES,
@@ -37,11 +38,13 @@ import {
   resolveCanonicalIcseSubject,
   normalizeQuestionSection,
   resolveEvaluatorModelChain,
+  sanitizeDiagnosticDetail,
   buildCisceEvaluatorMultimodalParts,
   reconcileEvaluationReport,
   computeEvaluationAnalytics,
   handleAiEvaluateRequest
 } from '../functions/api/ai-evaluate.js';
+import { DEFAULT_GEMINI_MODELS } from '../functions/api/ai-paper.js';
 import { handleBillingStatusRequest } from '../functions/api/billing/status.js';
 import { handleBillingCreateLinkRequest } from '../functions/api/billing/create-link.js';
 import { handleBillingWebhookRequest } from '../functions/api/billing/webhook.js';
@@ -425,24 +428,25 @@ test('2. Pre-Quota Page & Byte Caps: 10 QP + 8 Key + 16 Script accepted; 11 QP /
   assert.equal(maxCapGeminiPartsCount, 69);
 });
 
-test('3. Hybrid Text+Images Prompt, Zero-Example Invariance, Solve-Before-Score & maxOutputTokens === 16384', async () => {
+test('3. Synced Model Chain, 4 Accuracy Rules, Hybrid Text+Images Prompt, Solve-Before-Score & maxOutputTokens === 16384', async () => {
+  assert.deepEqual(DEFAULT_EVAL_MODELS, DEFAULT_GEMINI_MODELS);
   assert.deepEqual(resolveEvaluatorModelChain({}), [
+    'gemini-3.5-flash-lite',
     'gemini-3.8-flash',
-    'gemini-3.6-flash',
-    'gemini-3.5-flash-lite'
+    'gemini-3.6-flash'
   ]);
   assert.deepEqual(resolveEvaluatorModelChain(TEST_ENV), [
     'gemini-custom-eval-override',
     'gemini-custom-general-override',
+    'gemini-3.5-flash-lite',
     'gemini-3.8-flash',
-    'gemini-3.6-flash',
-    'gemini-3.5-flash-lite'
+    'gemini-3.6-flash'
   ]);
 
   // 3a. Hybrid prompt builder includes BOTH questionPaperText AND questionPaperImages (and answerKeyText + answerKeyImages)
   const hybridParts = buildCisceEvaluatorMultimodalParts({
     subject: 'auto',
-    paperTitle: '',
+    paperTitle: 'Chemistry Term Test (Misleading Label)',
     questionPaperFileName: 'Cathedral_Biology_Prelim_2027.pdf',
     questionPaperText: '[Page 1] Section A (40 Marks) Q1... [Page 3] Study the diagram of the human heart shown below.',
     questionPaperImages: [
@@ -477,6 +481,16 @@ test('3. Hybrid Text+Images Prompt, Zero-Example Invariance, Solve-Before-Score 
   assert.ok(promptText.includes('EXHAUSTIVE COVERAGE RULE'));
   assert.ok(promptText.includes('"detectedSubject"'));
   assert.ok(promptText.includes('"pageCoverage"'));
+
+  // Verify ALL 4 production grading accuracy rules are present in the prompt
+  assert.ok(promptText.includes('DIAGRAM LETTER / NUMBER MAPPING RULE'), 'Must include diagram letter/number mapping rule');
+  assert.ok(promptText.includes('(label) \u2014 Part Name'), 'Must instruct stating both mapped label and part name');
+  assert.ok(promptText.includes('EXACT QUESTION-NUMBER LOCK ON MCQs & SHORT ANSWERS'), 'Must include exact question-number lock rule');
+  assert.ok(promptText.includes('NEVER blend two adjacent questions together'), 'Must forbid blending adjacent questions');
+  assert.ok(promptText.includes('STRICT SECTION B & MULTI-MARK AUDIT (NO RUBBER-STAMPING)'), 'Must include strict Section B audit rule');
+  assert.ok(promptText.includes('NEVER rubber-stamp Section B full marks'), 'Must forbid Section B rubber-stamping');
+  assert.ok(promptText.includes('IGNORE MISLEADING PAPER TITLES FOR SUBJECT FEEDBACK'), 'Must include title-agnostic subject rule');
+  assert.ok(promptText.includes('DISPLAY LABEL ONLY \u2014 NEVER USE AS SUBJECT EVIDENCE'), 'Must mark paperTitle header as display-only');
 
   const idxTranscribe = promptText.indexOf('"studentAnswerTranscription"');
   const idxVerified = promptText.indexOf('"verifiedCorrectAnswer"');
@@ -531,8 +545,8 @@ test('3. Hybrid Text+Images Prompt, Zero-Example Invariance, Solve-Before-Score 
       attemptedModels.push(model);
       capturedGeminiBody = JSON.parse(init.body);
 
-      if (model === 'gemini-3.8-flash') return jsonFetchResponse({ error: { code: 404 } }, 404);
-      if (model === 'gemini-3.6-flash') return jsonFetchResponse({ error: { code: 503 } }, 503);
+      if (model === 'gemini-3.5-flash-lite') return jsonFetchResponse({ error: { code: 404 } }, 404);
+      if (model === 'gemini-3.8-flash') return jsonFetchResponse({ error: { code: 503 } }, 503);
       return jsonFetchResponse({
         candidates: [
           {
@@ -575,8 +589,8 @@ test('3. Hybrid Text+Images Prompt, Zero-Example Invariance, Solve-Before-Score 
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.equal(data.ok, true);
-  assert.equal(data.modelUsed, 'gemini-3.5-flash-lite');
-  assert.deepEqual(attemptedModels, ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']);
+  assert.equal(data.modelUsed, 'gemini-3.6-flash');
+  assert.deepEqual(attemptedModels, ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash']);
 
   assert.equal(EVAL_MAX_OUTPUT_TOKENS, 16384);
   assert.deepEqual(capturedGeminiBody.generationConfig, {
@@ -797,10 +811,10 @@ test('5. Self-Contradiction Auto-Reconciliation & MCQ Keyword Penalty Guard', ()
   assert.equal(report.attemptedMaxMarks, 2);
 });
 
-test('6. MAX_TOKENS Truncation Fallback Retry & Auto-Refund on BOTH Free ("eval_free") and Paid ("eval") Errors & 422', async () => {
+test('6. 429 & MAX_TOKENS Fallback Retry, Diagnostic errorCode, Secret Redaction & Auto-Refund on Free ("eval_free") & Paid ("eval")', async () => {
   const cleanEnv = { ...TEST_ENV, GEMINI_EVAL_MODEL: '', GEMINI_MODEL: '' };
 
-  // 6a. First model hits finishReason: 'MAX_TOKENS' -> automatically retries gemini-3.6-flash and succeeds!
+  // 6a. First model hits finishReason: 'MAX_TOKENS' -> automatically retries gemini-3.8-flash and succeeds!
   const retryModels = [];
   const truncRetryFetch = async (rawUrl, init = {}) => {
     const url = String(rawUrl);
@@ -820,7 +834,7 @@ test('6. MAX_TOKENS Truncation Fallback Retry & Auto-Refund on BOTH Free ("eval_
       const m = url.match(/\/models\/([^:?]+):generateContent/);
       const model = m ? decodeURIComponent(m[1]) : 'unknown';
       retryModels.push(model);
-      if (model === 'gemini-3.8-flash') {
+      if (model === 'gemini-3.5-flash-lite') {
         return jsonFetchResponse({
           candidates: [
             {
@@ -863,10 +877,10 @@ test('6. MAX_TOKENS Truncation Fallback Retry & Auto-Refund on BOTH Free ("eval_
   );
   assert.equal(retryRes.status, 200);
   const retryJson = await retryRes.json();
-  assert.equal(retryJson.modelUsed, 'gemini-3.6-flash');
-  assert.deepEqual(retryModels, ['gemini-3.8-flash', 'gemini-3.6-flash']);
+  assert.equal(retryJson.modelUsed, 'gemini-3.8-flash');
+  assert.deepEqual(retryModels, ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
 
-  // 6b. All models hit finishReason: 'MAX_TOKENS' on source === 'free' -> calls refund_ai_credit(FREE_DEDUCTION_ID) & refreshes quota
+  // 6b. All models hit finishReason: 'MAX_TOKENS' on source === 'free' -> refunds eval_free & returns errorCode: 'GEMINI_TRUNCATED'
   let refundedFreeMaxTokensId = null;
   let quotaRefreshedAfterRefund = false;
   const allTruncFreeFetch = async (rawUrl, init = {}) => {
@@ -923,13 +937,174 @@ test('6. MAX_TOKENS Truncation Fallback Retry & Auto-Refund on BOTH Free ("eval_
   );
   assert.equal(allTruncRes.status, 502);
   const allTruncBody = await allTruncRes.json();
-  assert.equal(allTruncBody.code, 'MAX_TOKENS_TRUNCATED');
+  assert.equal(allTruncBody.errorCode, 'GEMINI_TRUNCATED');
+  assert.equal(allTruncBody.code, 'GEMINI_TRUNCATED');
   assert.equal(allTruncBody.refunded, true);
   assert.equal(allTruncBody.billingSource, 'free');
   assert.equal(refundedFreeMaxTokensId, FREE_DEDUCTION_ID);
   assert.equal(quotaRefreshedAfterRefund, true);
   assert.equal(allTruncBody.quota.remaining, 2);
   assert.equal(allTruncBody.quota.retryAfterSeconds, 0);
+
+  // 6b-2. HTTP 429 on first model automatically advances to second model and succeeds with 200!
+  const rateLimitModels = [];
+  const first429ThenOkFetch = async (rawUrl, init = {}) => {
+    const url = String(rawUrl);
+    if (url.endsWith('/auth/v1/user')) return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
+    if (url.endsWith('/rest/v1/rpc/consume_ai_eval_quota')) {
+      return jsonFetchResponse({
+        allowed: true,
+        source: 'free',
+        reason: 'ok',
+        used: 1,
+        remaining: 1,
+        limit: 2,
+        deductionId: FREE_DEDUCTION_ID
+      });
+    }
+    if (url.includes('generativelanguage.googleapis.com/v1beta/models/')) {
+      const m = url.match(/\/models\/([^:?]+):generateContent/);
+      const model = m ? decodeURIComponent(m[1]) : 'unknown';
+      rateLimitModels.push(model);
+      if (model === 'gemini-3.5-flash-lite') {
+        return jsonFetchResponse(
+          { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded for RPM/TPM' } },
+          429
+        );
+      }
+      return jsonFetchResponse({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: { parts: [{ text: JSON.stringify(makeSampleSolveBeforeScoreAiOutput()) }] }
+          }
+        ]
+      });
+    }
+    if (url.endsWith('/rest/v1/ai_script_evaluations') && init.method === 'POST') {
+      return jsonFetchResponse([{ id: '42900000-1111-4222-8333-444455556666' }], 201);
+    }
+    if (url.endsWith('/rest/v1/rpc/finalize_ai_credit_deduction')) {
+      return jsonFetchResponse({ finalized: true });
+    }
+    throw new Error(`Unexpected URL in 429-fallback-to-200 test: ${url}`);
+  };
+
+  const okAfter429Res = await handleAiEvaluateRequest(
+    new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subject: 'Physics',
+        questionPaperText: 'Section A (40 Marks)...',
+        answerScriptImages: [{ mimeType: 'image/jpeg', data: TINY_JPEG_B64 }]
+      })
+    }),
+    cleanEnv,
+    { fetchImpl: first429ThenOkFetch }
+  );
+  assert.equal(okAfter429Res.status, 200);
+  const okAfter429Json = await okAfter429Res.json();
+  assert.equal(okAfter429Json.modelUsed, 'gemini-3.8-flash');
+  assert.deepEqual(rateLimitModels, ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+
+  // 6b-3. All models return 429 -> refunds 'eval_free', returns errorCode: 'GEMINI_429', and strips ALL secrets/URLs from detail & logs
+  const fakeGoogleKey = 'AIza' + 'SyTestLeakGuardValue9876543210abcdef';
+  let refundedAll429Id = null;
+  const all429Models = [];
+  const capturedLogs = [];
+  const origConsoleError = console.error;
+  console.error = (...args) => {
+    capturedLogs.push(args.join(' '));
+  };
+
+  let all429Res;
+  try {
+    const all429Fetch = async (rawUrl, init = {}) => {
+      const url = String(rawUrl);
+      if (url.endsWith('/auth/v1/user')) return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
+      if (url.endsWith('/rest/v1/rpc/consume_ai_eval_quota')) {
+        return jsonFetchResponse({
+          allowed: true,
+          source: 'free',
+          reason: 'ok',
+          used: 1,
+          remaining: 1,
+          limit: 2,
+          retryAfterSeconds: 30,
+          deductionId: FREE_DEDUCTION_ID
+        });
+      }
+      if (url.includes('generativelanguage.googleapis.com/v1beta/models/')) {
+        const m = url.match(/\/models\/([^:?]+):generateContent/);
+        all429Models.push(m ? decodeURIComponent(m[1]) : 'unknown');
+        return jsonFetchResponse(
+          {
+            error: {
+              code: 429,
+              status: 'RESOURCE_EXHAUSTED',
+              message: `Rate limit at https://generativelanguage.googleapis.com/v1beta/models?key=${TEST_ENV.GEMINI_API_KEY} (${fakeGoogleKey})`
+            }
+          },
+          429
+        );
+      }
+      if (url.endsWith('/rest/v1/rpc/refund_ai_credit')) {
+        refundedAll429Id = JSON.parse(init.body).p_deduction_id;
+        return jsonFetchResponse({ refunded: true, kind: 'eval_free' });
+      }
+      if (url.endsWith('/rest/v1/rpc/get_ai_eval_quota')) {
+        return jsonFetchResponse({
+          allowed: true,
+          used: 0,
+          remaining: 2,
+          limit: 2,
+          retryAfterSeconds: 0,
+          evalCredits: 0,
+          paperCredits: 0
+        });
+      }
+      throw new Error(`Unexpected URL in all-429 test: ${url}`);
+    };
+
+    all429Res = await handleAiEvaluateRequest(
+      new Request('https://icse-podha.pages.dev/api/ai-evaluate', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${VALID_TOKEN}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subject: 'auto',
+          questionPaperText: 'Section A (40 Marks)...',
+          answerScriptImages: [{ mimeType: 'image/jpeg', data: TINY_JPEG_B64 }]
+        })
+      }),
+      cleanEnv,
+      { fetchImpl: all429Fetch }
+    );
+  } finally {
+    console.error = origConsoleError;
+  }
+
+  assert.equal(all429Res.status, 503);
+  const all429Body = await all429Res.json();
+  assert.deepEqual(all429Models, ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash']);
+  assert.equal(all429Body.errorCode, 'GEMINI_429');
+  assert.equal(all429Body.refunded, true);
+  assert.equal(all429Body.billingSource, 'free');
+  assert.equal(refundedAll429Id, FREE_DEDUCTION_ID);
+  assert.equal(all429Body.quota.remaining, 2);
+  assert.ok(typeof all429Body.detail === 'string' && all429Body.detail.length > 0);
+  assert.equal(all429Body.detail.includes(TEST_ENV.GEMINI_API_KEY), false, 'detail must strip env GEMINI_API_KEY');
+  assert.equal(all429Body.detail.includes(fakeGoogleKey), false, 'detail must strip AIza* keys');
+  assert.equal(all429Body.detail.includes('generativelanguage.googleapis.com'), false, 'detail must strip upstream URLs');
+  for (const logLine of capturedLogs) {
+    assert.equal(logLine.includes(TEST_ENV.GEMINI_API_KEY), false, 'console.error must strip env GEMINI_API_KEY');
+    assert.equal(logLine.includes(fakeGoogleKey), false, 'console.error must strip AIza* keys');
+    assert.equal(logLine.includes('generativelanguage.googleapis.com'), false, 'console.error must strip upstream URLs');
+  }
+  assert.equal(
+    sanitizeDiagnosticDetail(`Bearer ${VALID_TOKEN} https://example.com?key=${fakeGoogleKey}`, TEST_ENV).includes(VALID_TOKEN),
+    false
+  );
 
   // 6c. 422 ZERO_ATTEMPTED_QUESTIONS on source === 'free' AND source === 'paid' -> skips DB insert & auto-refunds BOTH
   for (const [sourceKind, dedId] of [['free', FREE_DEDUCTION_ID], ['paid', SAMPLE_DEDUCTION_ID]]) {
@@ -1531,6 +1706,14 @@ test('9. Null-Safe Analytics, SQL "eval_free" Idempotent Migration, Hybrid/Trunc
   assert.ok(evaluateJs.includes('MAX_SCRIPT_PAGES = 16'));
   assert.ok(evaluateJs.includes('REF_MAX_EDGE = 1150'));
   assert.ok(evaluateJs.includes('SCRIPT_MAX_EDGE = 1450'));
+  assert.ok(evaluateJs.includes('MULTI_IMAGE_TPM_COUNT_THRESHOLD = 9'));
+  assert.ok(evaluateJs.includes('MULTI_REF_MAX_EDGE = 960'));
+  assert.ok(evaluateJs.includes('MULTI_REF_QUALITY = 0.64'));
+  assert.ok(evaluateJs.includes('MULTI_SCRIPT_MAX_EDGE = 1200'));
+  assert.ok(evaluateJs.includes('MULTI_SCRIPT_QUALITY = 0.72'));
+  assert.ok(evaluateJs.includes('MULTI_SCRIPT_STEPDOWN_QUALITY = 0.60'));
+  assert.ok(evaluateJs.includes('Ref: ${errCodeStr}'));
+  assert.equal(evaluateJs.includes('rotOverlayBtn'), false, 'Duplicate top-right overlay rotate button must be removed');
   assert.ok(evaluateJs.includes('getOperatorList'));
   assert.ok(evaluateJs.includes('paintImageXObject'));
   assert.ok(evaluateJs.includes('were not included'));
