@@ -315,3 +315,84 @@ function setFileMetaCache(fileId, entry) {
 export function clearFileMetaCache() {
   fileMetaCache.clear();
 }
+
+// ============================================================================
+// LOCKED SERVER-SIDE BILLING CATALOG & WEB CRYPTO HMAC HELPERS
+// ============================================================================
+export const STARTER_47_PACK = Object.freeze({
+  id: 'starter_47',
+  name: 'PoDha Board Starter Pack',
+  amountPaise: 4700,
+  amountInr: 47,
+  currency: 'INR',
+  paperCredits: 20,
+  evalCredits: 10,
+  gatewayFeeEstPaise: 111,
+  aiReservePaise: 940,
+  netProfitEstPaise: 3649
+});
+
+/**
+ * Validates server-only Supabase URL + SUPABASE_SERVICE_ROLE_KEY for privileged billing operations.
+ * Never exposed to client endpoints.
+ */
+export function resolveSupabaseServiceRoleConfig(env = {}) {
+  const rawUrl = String((env && env.SUPABASE_URL) || '').trim();
+  const serviceKey = String((env && env.SUPABASE_SERVICE_ROLE_KEY) || '').trim();
+  if (!rawUrl || !serviceKey || /\s/.test(serviceKey)) return null;
+
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.protocol !== 'https:' ||
+      !host.endsWith('.supabase.co') ||
+      host.length <= '.supabase.co'.length ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return null;
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    const cleanUrl = `${parsed.origin}${cleanPath}`.replace(/\/+$/, '');
+    return {
+      supabaseUrl: cleanUrl,
+      serviceRoleKey: serviceKey
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Verifies Razorpay x-razorpay-signature using Web Crypto HMAC-SHA256 + constant-time comparison.
+ */
+export async function verifyRazorpayWebhookSignature(rawBody, signatureHeader, webhookSecret) {
+  const provided = String(signatureHeader || '').trim().toLowerCase();
+  const secret = String(webhookSecret || '').trim();
+  if (!secret || !provided || !/^[0-9a-f]{64}$/.test(provided) || typeof rawBody !== 'string') {
+    return false;
+  }
+
+  const encoder = new TextEncoder();
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sigBuffer = await crypto.subtle.sign('HMAC', cryptoKey, encoder.encode(rawBody));
+  const bytes = new Uint8Array(sigBuffer);
+  let expectedHex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    expectedHex += bytes[i].toString(16).padStart(2, '0');
+  }
+
+  if (expectedHex.length !== provided.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expectedHex.length; i++) {
+    diff |= expectedHex.charCodeAt(i) ^ provided.charCodeAt(i);
+  }
+  return diff === 0;
+}

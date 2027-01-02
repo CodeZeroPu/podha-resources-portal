@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>CISCE AI Answer Script Evaluator &amp; Test Analytics — ICSE Class 10 | PoDha</title>
+  <meta name="description" content="Upload handwritten ICSE Class 10 answer scripts for CISCE step-marking evaluation, Section A vs Section B analytics, mistake breakdowns, and weak-chapter practice.">
+  <meta name="theme-color" content="#050607">
+  <link rel="canonical" href="https://icse-podha.pages.dev/evaluate">
+
+  <meta property="og:site_name" content="PoDha ICSE">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="CISCE AI Answer Script Evaluator &amp; Test Analytics — ICSE Class 10 | PoDha">
+  <meta property="og:description" content="Upload handwritten ICSE Class 10 answer scripts for CISCE step-marking evaluation, Section A vs Section B analytics, mistake breakdowns, and weak-chapter practice.">
+  <meta property="og:url" content="https://icse-podha.pages.dev/evaluate">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="CISCE AI Answer Script Evaluator &amp; Test Analytics — ICSE Class 10 | PoDha">
+  <meta name="twitter:description" content="Upload handwritten ICSE Class 10 answer scripts for CISCE step-marking evaluation, Section A vs Section B analytics, mistake breakdowns, and weak-chapter practice.">
+
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem('podha_ui_prefs_v1');
+        if (!raw) return;
+        var p = JSON.parse(raw);
+        if (p && p.reduceGlass) document.documentElement.classList.add('reduce-glass');
+        if (p && p.density === 'compact') document.documentElement.classList.add('density-compact');
+      } catch (_) {}
+    })();
+  </script>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/css/app.css?v=6c83e9df44">
+
+  <!-- Ultra-lightweight on mobile: NO background World Tree canvas animation on /evaluate -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="/vendor/pdfjs/pdf.min.js" defer></script>
+  <script src="/js/core.js?v=00e8b38adf" defer></script>
+  <script src="/js/support.js?v=1adbf749e3" defer></script>
+  <script src="/js/chat.js?v=23c76b2042" defer></script>
+  <script src="/js/evaluate.js?v=2477d9ce29" defer></script>
+</head>
+<body data-route="evaluate" class="min-h-screen flex flex-col text-[#f4f5f4] antialiased">
+
+  <div class="paper-vignette" aria-hidden="true"></div>
+
+  <!-- Floating Obsidian Pill Header -->
+  <header class="top-nav sticky top-2.5 md:top-3.5 z-40 px-2.5 sm:px-5">
+    <div class="max-w-[1220px] mx-auto pl-3.5 pr-2.5 sm:px-4 h-[50px] md:h-[52px] rounded-full lg-surface-bar flex items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <a href="/" class="flex items-center gap-2.5 shrink-0 lg-spring">
+          <span class="w-7 h-7 rounded-full bg-white/[0.06] border border-white/20 text-[#f4f5f4] flex items-center justify-center shrink-0 font-serif italic text-sm font-semibold">P</span>
+          <span class="font-bold text-[#f4f5f4] text-sm tracking-tight">PoDha ICSE</span>
+        </a>
+        <span class="md:hidden text-xs font-medium text-[#6d7572] truncate border-l border-white/10 pl-2.5">Script Check</span>
+      </div>
+
+      <nav class="hidden md:flex items-center gap-1" aria-label="Main Navigation">
+        <a href="/" data-nav-route="home" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Home</a>
+        <a href="/vault" data-nav-route="vault" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">PDF Vault</a>
+        <a href="/prep" data-nav-route="prep" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Prep Tracker</a>
+        <a href="/papers" data-nav-route="papers" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">AI Papers</a>
+        <a href="/evaluate" data-nav-route="evaluate" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Script Check</a>
+        <a href="/goals" data-nav-route="goals" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Daily Goals</a>
+        <a href="/videos" data-nav-route="videos" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Videos</a>
+        <a href="/dashboard" data-nav-route="dashboard" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Dashboard</a>
+      </nav>
+
+      <div class="hidden md:flex items-center gap-1.5 shrink-0">
+        <a href="/vault?collection=bookmarks" title="Saved PDF Bookmarks" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-full btn-ink-secondary text-xs font-medium lg-spring">
+          <svg class="w-3.5 h-3.5 text-[#a1a7a5]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+          <span>Saved</span>
+          <span data-saved-count class="font-mono tabular-nums text-[11px] text-[#a1a7a5]">0</span>
+        </a>
+
+        <div id="communityHeaderControls" class="hidden items-center gap-1.5">
+          <button type="button" id="openChatHeaderBtn" aria-expanded="false" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-full btn-ink-secondary text-xs font-medium lg-spring">
+            <svg class="w-3.5 h-3.5 text-[#a1a7a5]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+            <span>Study Chat</span>
+            <span id="chatUnreadDot" class="hidden w-1.5 h-1.5 rounded-full bg-[#14b8a6]" aria-label="Unread messages"></span>
+          </button>
+
+          <div id="authSignedOutSlot" class="flex items-center">
+            <button type="button" id="googleSignInHeaderBtn" class="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full btn-ink-primary text-xs font-semibold lg-spring">
+              <span>Sign in</span>
+            </button>
+          </div>
+
+          <div id="authSignedInSlot" class="hidden relative">
+            <button type="button" id="accountMenuToggleBtn" aria-expanded="false" aria-haspopup="menu" class="inline-flex items-center gap-2 pl-1.5 pr-3 h-8 rounded-full btn-ink-secondary text-xs font-semibold lg-spring">
+              <span class="w-5 h-5 rounded-full bg-white/10 text-[#f4f5f4] text-[10px] font-bold flex items-center justify-center overflow-hidden shrink-0">
+                <img id="headerUserAvatarImg" alt="" class="hidden w-full h-full object-cover">
+                <span id="headerUserAvatarInitials">IC</span>
+              </span>
+              <span id="headerUserDisplayName" class="max-w-[96px] truncate">Student</span>
+              <span id="headerUserModBadge" class="hidden px-1.5 py-0.5 rounded bg-[#14b8a6]/20 text-[#2dd4bf] text-[9px] font-bold uppercase tracking-wider">MOD</span>
+            </button>
+            <div id="accountDropdownMenu" role="menu" class="hidden absolute right-0 mt-2 w-48 rounded-2xl lg-modal-shell p-1.5 z-50">
+              <a href="/dashboard" role="menuitem" class="block px-3 py-2 rounded-xl text-xs font-semibold text-[#f4f5f4] hover:bg-white/[0.08]">Dashboard</a>
+              <a href="/dashboard#overview" role="menuitem" class="block px-3 py-2 rounded-xl text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.08]">Performance</a>
+              <a href="/dashboard#settings" role="menuitem" class="block px-3 py-2 rounded-xl text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.08]">Settings</a>
+              <div class="my-1 border-t border-white/10"></div>
+              <button type="button" id="headerSignOutBtn" role="menuitem" class="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-rose-300 hover:bg-rose-500/15">Sign out</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <a href="/dashboard" aria-label="Open Dashboard and Account" class="md:hidden w-8 h-8 rounded-full btn-ink-secondary flex items-center justify-center overflow-hidden shrink-0 lg-spring">
+        <img id="mobileHeaderAvatarImg" alt="" class="hidden w-full h-full object-cover">
+        <span id="mobileHeaderAvatarInitials" class="text-[10px] font-bold text-[#f4f5f4]">ME</span>
+      </a>
+    </div>
+  </header>
+
+  <div id="appWorkspaceShell" class="flex-1 flex flex-col md:flex-row min-w-0 max-w-[1380px] w-full mx-auto">
+    <main class="papers-page-main flex-1 min-w-0 px-3.5 sm:px-6 pt-4 md:pt-6 space-y-5">
+
+      <!-- 3-Tab Segmented Top Switcher (Prep Tracker | AI Papers | Script Evaluator) -->
+      <div class="prep-switcher flex flex-wrap items-center justify-between gap-2.5">
+        <div class="inline-flex items-center p-1 rounded-full lg-surface-bar overflow-x-auto max-w-full no-scrollbar" role="tablist" aria-label="Prep and Practice Tools">
+          <a id="evalSwitchPrepTab" href="/prep" role="tab" aria-selected="false" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#a1a7a5] hover:text-[#f4f5f4] whitespace-nowrap lg-spring">
+            Prep Tracker
+          </a>
+          <a id="evalSwitchPapersTab" href="/papers" role="tab" aria-selected="false" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#a1a7a5] hover:text-[#f4f5f4] whitespace-nowrap lg-spring">
+            AI Papers
+          </a>
+          <a href="/evaluate" role="tab" aria-selected="true" aria-current="page" class="px-3.5 py-1.5 rounded-full text-xs font-semibold lg-pill-active whitespace-nowrap lg-spring">
+            Script Evaluator
+          </a>
+        </div>
+        <a href="#evalAnalyticsSection" class="text-xs font-medium text-[#2dd4bf] hover:text-[#5eead4] transition">
+          Progress Analytics &darr;
+        </a>
+      </div>
+
+      <!-- Studio Header & Uploader -->
+      <section aria-labelledby="evalStudioHeading" class="lg-surface-dark rounded-[26px] p-5 sm:p-6 space-y-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full bg-[#14b8a6]/15 border border-[#14b8a6]/35 text-[10px] font-mono font-bold uppercase tracking-wider text-[#2dd4bf]">CISCE Examiner Vision</span>
+              <span class="px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-[10px] font-mono uppercase tracking-wider text-[#a1a7a5]">Zero Photo Storage</span>
+            </div>
+            <h1 id="evalStudioHeading" class="text-xl sm:text-2xl font-bold text-[#f4f5f4] tracking-tight">CISCE Handwritten Answer Script Evaluator</h1>
+            <p class="text-xs sm:text-sm text-[#a1a7a5] max-w-2xl">Upload your handwritten answer sheets against any PoDha AI paper or school prelim paper for step-by-step CISCE marking, Section A vs B diagnostics, and cross-test mistake tracking.</p>
+          </div>
+          <div class="rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2 text-[11px] text-[#a1a7a5] max-w-xs">
+            <strong class="text-[#f4f5f4]">AI Estimated CISCE Score</strong> &mdash; answer-sheet photos are analyzed in memory and never stored.
+          </div>
+        </div>
+
+        <!-- Signed-Out Obsidian Lock Gate -->
+        <div id="evalLockGate" class="rounded-2xl bg-[#090b0d] border border-white/15 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-start gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/15 flex items-center justify-center shrink-0 mt-0.5">
+              <svg class="w-4 h-4 text-[#2dd4bf]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+              </svg>
+            </div>
+            <div class="space-y-1 min-w-0">
+              <h2 class="text-sm font-bold text-[#f4f5f4]">Exclusive for Signed-In PoDha Members</h2>
+              <p class="text-xs text-[#a1a7a5]">Sign in free with Google to evaluate 2 handwritten answer scripts daily, track Section A vs B trends, and spot repeated mistakes across tests.</p>
+            </div>
+          </div>
+          <button type="button" id="evalSignInGateBtn" class="px-4 min-h-[42px] rounded-xl btn-ink-primary text-xs font-semibold shrink-0 lg-spring">
+            Sign in free with Google
+          </button>
+        </div>
+
+        <!-- Signed-In Two-Step Uploader -->
+        <div id="evalSignedInStudio" class="hidden space-y-5">
+          <!-- Subject + Test Label Row -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div class="space-y-1.5">
+              <label for="evalSubjectSelect" class="block text-[11px] font-mono uppercase tracking-wider text-[#a1a7a5]">ICSE Subject</label>
+              <select id="evalSubjectSelect" class="w-full px-3.5 min-h-[44px] rounded-xl obs-input text-sm font-semibold"></select>
+            </div>
+            <div class="space-y-1.5">
+              <label for="evalPaperTitleInput" class="block text-[11px] font-mono uppercase tracking-wider text-[#a1a7a5]">Test / Prelim Label (Optional)</label>
+              <input id="evalPaperTitleInput" type="text" maxlength="140" placeholder="e.g., School Prelim 1 or Physics Electricity Test" class="w-full px-3.5 min-h-[44px] rounded-xl obs-input text-sm">
+            </div>
+          </div>
+
+          <!-- STEP 1: Question Paper & Optional Answer Key -->
+          <div class="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="text-[11px] font-mono uppercase tracking-wider text-[#2dd4bf]">Step 1 &middot; Question Paper &amp; Marking Key</span>
+                <h2 class="text-sm font-bold text-[#f4f5f4]">Choose how to supply the Question Paper</h2>
+              </div>
+              <div class="inline-flex items-center p-1 rounded-full bg-black/40 border border-white/10" role="tablist">
+                <button type="button" id="evalModePodhaBtn" data-eval-mode="podha" class="px-3 py-1 rounded-full text-xs font-semibold lg-pill-active lg-spring">
+                  My PoDha Papers
+                </button>
+                <button type="button" id="evalModeUploadBtn" data-eval-mode="upload" class="px-3 py-1 rounded-full text-xs font-semibold text-[#a1a7a5] hover:text-[#f4f5f4] lg-spring">
+                  Upload PDF / Photos
+                </button>
+              </div>
+            </div>
+
+            <!-- Mode A: Select from My PoDha Papers -->
+            <div id="evalModePodhaPanel" class="space-y-2">
+              <label for="evalPodhaPaperSelect" class="block text-xs text-[#a1a7a5]">Select a generated paper (automatically includes its official CISCE marking scheme):</label>
+              <select id="evalPodhaPaperSelect" class="w-full px-3.5 min-h-[44px] rounded-xl obs-input text-sm"></select>
+              <p id="evalPodhaPaperMeta" class="text-[11px] text-[#6d7572]">Need a fresh test first? Switch to the AI Papers tab above to generate one in seconds.</p>
+            </div>
+
+            <!-- Mode B: Upload Question Paper + Optional Answer Key -->
+            <div id="evalModeUploadPanel" class="hidden grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div class="rounded-xl bg-black/30 border border-white/10 p-3.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-bold text-[#f4f5f4]">Question Paper (Required)</span>
+                  <button type="button" id="evalClearQpBtn" class="hidden text-[11px] text-rose-300 hover:underline">Clear</button>
+                </div>
+                <p class="text-[11px] text-[#a1a7a5]">Upload a PDF (digital or scanned) or up to 4 clear photos.</p>
+                <input id="evalQpFileInput" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple class="block w-full text-xs text-[#a1a7a5] file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-white/10 file:text-[#f4f5f4] file:font-semibold hover:file:bg-white/15 cursor-pointer">
+                <div id="evalQpStatusText" class="text-[11px] font-mono text-[#2dd4bf]">No question paper uploaded yet.</div>
+              </div>
+
+              <div class="rounded-xl bg-black/30 border border-white/10 p-3.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-bold text-[#f4f5f4]">Official Answer Key (Optional)</span>
+                  <button type="button" id="evalClearKeyBtn" class="hidden text-[11px] text-rose-300 hover:underline">Clear</button>
+                </div>
+                <p class="text-[11px] text-[#a1a7a5]">Have your school's marking key PDF or photos? Attach up to 4 pages.</p>
+                <input id="evalKeyFileInput" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple class="block w-full text-xs text-[#a1a7a5] file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-white/10 file:text-[#f4f5f4] file:font-semibold hover:file:bg-white/15 cursor-pointer">
+                <div id="evalKeyStatusText" class="text-[11px] font-mono text-[#6d7572]">Optional &mdash; CISCE rubric used if omitted.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- STEP 2: Handwritten Answer Script Pages (1 to 12 pages) -->
+          <div class="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="text-[11px] font-mono uppercase tracking-wider text-[#2dd4bf]">Step 2 &middot; Handwritten Answer Script (1&ndash;12 Pages)</span>
+                <h2 class="text-sm font-bold text-[#f4f5f4]">Upload photos or scanned PDF of your written answers</h2>
+              </div>
+              <div class="flex items-center gap-2">
+                <span id="evalScriptSizeBadge" class="px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 font-mono tabular-nums text-[11px] text-[#a1a7a5]">0 / 12 pages</span>
+                <button type="button" id="evalClearScriptBtn" class="hidden px-2.5 min-h-[30px] rounded-lg btn-ink-secondary text-[11px] font-semibold text-rose-300">Clear All</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <label for="evalScriptFileInput" class="px-4 min-h-[42px] rounded-xl btn-ink-secondary text-xs font-semibold inline-flex items-center gap-2 cursor-pointer lg-spring">
+                <svg class="w-4 h-4 text-[#2dd4bf]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                <span>Add Answer Photos or Scanned PDF</span>
+              </label>
+              <input id="evalScriptFileInput" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple class="sr-only">
+              <span class="text-[11px] text-[#a1a7a5]">Auto-compressed on device (&le; 1280px JPEG) for fast mobile uploads.</span>
+            </div>
+
+            <div id="evalScriptThumbsGrid" class="hidden grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5 pt-1"></div>
+          </div>
+
+          <!-- Quota + Submit Bar -->
+          <div class="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div class="space-y-1 min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="evalQuotaPill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#14b8a6]/12 border border-[#14b8a6]/30 font-mono tabular-nums text-xs font-semibold text-[#2dd4bf]">
+                  2/2 free checks today
+                </span>
+                <span id="evalCooldownPill" class="hidden px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/30 font-mono tabular-nums text-[11px] font-semibold text-amber-300"></span>
+              </div>
+              <p id="evalQuotaHint" class="text-[11px] text-[#a1a7a5]">2 free handwritten script evaluations daily (resets midnight IST). Starter Pack credits never expire.</p>
+            </div>
+
+            <button type="button" id="evalSubmitBtn" class="px-5 min-h-[44px] rounded-xl btn-ink-primary text-xs font-semibold shrink-0 lg-spring">
+              Evaluate Answer Script
+            </button>
+          </div>
+
+          <!-- Multi-Step Progress & Error Banner -->
+          <div id="evalLoadingBox" class="hidden rounded-2xl bg-white/[0.04] border border-white/15 p-4 flex items-center gap-3" role="status" aria-live="polite">
+            <span class="ai-spinner shrink-0" aria-hidden="true"></span>
+            <div class="min-w-0">
+              <div id="evalLoadingStageText" class="text-xs sm:text-sm font-semibold text-[#f4f5f4]">Reading handwritten pages &amp; applying CISCE marking rubric...</div>
+              <div class="text-[11px] text-[#a1a7a5]">Checking step marks, mandatory keywords, SI units, and Section A vs B breakdown (typically 10&ndash;25 seconds).</div>
+            </div>
+          </div>
+
+          <div id="evalErrorBox" class="hidden rounded-2xl bg-rose-500/12 border border-rose-400/30 px-4 py-3 text-xs text-rose-200 font-medium" role="alert"></div>
+        </div>
+      </section>
+
+      <!-- Compact ₹47 Board Starter Pack Card (Non-Intrusive, Shared Design) -->
+      <section id="starterPackCard" aria-labelledby="starterPackHeading" class="starter-pack-card lg-surface-card rounded-[24px] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="space-y-1.5 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full bg-[#14b8a6]/15 border border-[#14b8a6]/35 text-[10px] font-mono font-bold uppercase tracking-wider text-[#2dd4bf]">One-Time Top-Up &middot; No Expiry</span>
+            <span id="starterPackWalletBadge" class="hidden px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/12 font-mono tabular-nums text-[11px] text-[#f4f5f4]">Pack Balance: 0 papers &bull; 0 checks</span>
+          </div>
+          <h2 id="starterPackHeading" class="text-base sm:text-lg font-bold text-[#f4f5f4] tracking-tight">Board Starter Pack &mdash; &#8377;47 (One-Time)</h2>
+          <p class="text-xs text-[#a1a7a5] leading-relaxed">
+            <strong class="text-[#f4f5f4]">20 Fresh AI Papers</strong> (20/40/80 marks, no daily 80-mark cap) + <strong class="text-[#f4f5f4]">10 Handwritten Script Checks</strong> + Priority AI Queue + No Expiry.
+          </p>
+        </div>
+        <div class="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-1.5 shrink-0">
+          <button type="button" id="starterPackBuyBtn" class="px-4 min-h-[42px] rounded-xl btn-ink-primary text-xs font-semibold whitespace-nowrap lg-spring">
+            Unlock Starter Pack &mdash; &#8377;47 (UPI)
+          </button>
+          <span id="starterPackStatusNote" class="text-[10.5px] font-mono text-[#6d7572] text-center lg:text-right">Instant UPI activation &middot; Free daily quota stays free</span>
+        </div>
+      </section>
+
+      <!-- Active Checked Script Report (Hidden until evaluated or selected from history) -->
+      <section id="evalReportSection" class="hidden lg-surface-dark rounded-[26px] p-5 sm:p-6 space-y-6">
+        <div id="evalReportMount" class="space-y-6"></div>
+      </section>
+
+      <!-- Cross-Test Progress & Mistake Analytics Dashboard -->
+      <section id="evalAnalyticsSection" aria-labelledby="evalAnalyticsHeading" class="lg-surface-card rounded-[26px] p-5 sm:p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="space-y-0.5">
+            <span class="text-[11px] font-mono uppercase tracking-wider text-[#6d7572]">Cross-Test Trajectory</span>
+            <h2 id="evalAnalyticsHeading" class="text-lg sm:text-xl font-bold text-[#f4f5f4] tracking-tight">Performance &amp; Repeated Mistakes Analytics</h2>
+          </div>
+          <div class="w-full sm:w-52">
+            <label for="evalAnalyticsSubjectFilter" class="sr-only">Filter analytics by subject</label>
+            <select id="evalAnalyticsSubjectFilter" class="w-full px-3.5 min-h-[40px] rounded-xl obs-input text-xs font-semibold">
+              <option value="all">All Subjects</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="evalAnalyticsMount" class="space-y-5">
+          <div class="text-xs text-[#6d7572] py-6 text-center">Sign in and evaluate your first answer script to unlock Section A vs B score trends and mistake patterns.</div>
+        </div>
+      </section>
+
+      <footer class="pt-4 pb-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-[#6d7572]">
+        <span class="font-mono text-[#a1a7a5]">PoDha ICSE &middot; CISCE Script Evaluator</span>
+        <div class="flex flex-wrap items-center gap-4">
+          <a href="/" class="hover:text-[#f4f5f4]">Home</a>
+          <a href="/vault" class="hover:text-[#f4f5f4]">PDF Vault</a>
+          <a href="/prep" class="hover:text-[#f4f5f4]">Prep Tracker</a>
+          <a href="/papers" class="hover:text-[#f4f5f4]">AI Papers</a>
+          <a href="/goals" class="hover:text-[#f4f5f4]">Daily Goals</a>
+          <a href="/dashboard" class="hover:text-[#f4f5f4]">Dashboard</a>
+          <button type="button" data-open-support class="hover:text-[#f4f5f4] transition">Support PoDha</button>
+          <a href="/privacy.html" class="text-[#f4f5f4] hover:underline font-medium">Privacy Policy</a>
+        </div>
+      </footer>
+    </main>
+
+    <!-- Study Chat Right Rail / Mobile Sheet -->
+    <div id="studyChatBackdrop" class="hidden fixed inset-0 z-[70] lg-modal-backdrop md:hidden"></div>
+    <aside id="studyChatDrawer" aria-label="ICSE Study Chat" class="hidden fixed inset-0 md:inset-auto md:sticky md:top-[76px] md:h-[calc(100vh-92px)] md:w-[340px] md:mr-4 md:my-3 md:rounded-2xl z-[75] md:z-30 lg-surface-bar flex flex-col overflow-hidden shrink-0">
+      <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <h2 class="text-sm font-bold text-[#f4f5f4] leading-tight">Study Chat</h2>
+          <div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#6d7572]">
+            <span id="chatConnectionDot" class="w-1.5 h-1.5 rounded-full bg-[#6d7572] shrink-0"></span>
+            <span id="chatConnectionText" class="truncate">Offline</span>
+          </div>
+        </div>
+        <button type="button" id="closeChatDrawerBtn" aria-label="Close Study Chat" class="w-9 h-9 rounded-xl btn-ink-secondary flex items-center justify-center lg-spring">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="px-3 py-2 border-b border-white/10 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+        <button type="button" class="chat-room-pill lg-spring min-h-[30px] px-2.5 py-1 rounded-full lg-pill-active text-[11px] font-semibold whitespace-nowrap shrink-0" data-chat-room="general">#general</button>
+        <button type="button" class="chat-room-pill lg-spring min-h-[30px] px-2.5 py-1 rounded-full obs-chip text-[11px] font-semibold whitespace-nowrap shrink-0" data-chat-room="maths">#maths</button>
+        <button type="button" class="chat-room-pill lg-spring min-h-[30px] px-2.5 py-1 rounded-full obs-chip text-[11px] font-semibold whitespace-nowrap shrink-0" data-chat-room="physics">#physics</button>
+        <button type="button" class="chat-room-pill lg-spring min-h-[30px] px-2.5 py-1 rounded-full obs-chip text-[11px] font-semibold whitespace-nowrap shrink-0" data-chat-room="chemistry">#chemistry</button>
+        <button type="button" class="chat-room-pill lg-spring min-h-[30px] px-2.5 py-1 rounded-full obs-chip text-[11px] font-semibold whitespace-nowrap shrink-0" data-chat-room="other">#other</button>
+      </div>
+      <div id="chatMessagesContainer" class="flex-1 overflow-y-auto px-3 py-3 space-y-2 min-h-0 custom-scrollbar">
+        <div id="chatLoadingState" class="hidden text-center py-8 text-xs text-[#6d7572]">Loading messages...</div>
+        <div id="chatEmptyState" class="hidden text-center py-8 text-xs text-[#6d7572]">No messages in this room yet. Start a discussion.</div>
+        <div id="chatMessagesList" class="space-y-2"></div>
+      </div>
+      <div class="chat-composer-shell p-3 border-t border-white/10 shrink-0" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom));">
+        <div id="chatComposerGuest" class="text-center space-y-2">
+          <p class="text-xs text-[#a1a7a5]">Sign in with Google to join the study chat.</p>
+          <button type="button" id="chatGuestSignInBtn" class="w-full min-h-[42px] rounded-xl btn-ink-primary text-xs font-semibold lg-spring">Sign in with Google</button>
+        </div>
+        <div id="chatComposerMuted" class="hidden rounded-xl bg-rose-500/15 border border-rose-400/30 px-3 py-2.5 text-xs text-rose-300 font-medium text-center">Your account is currently muted by a moderator.</div>
+        <div id="chatComposerActive" class="hidden space-y-1.5">
+          <div class="flex items-end gap-2">
+            <textarea id="chatMessageInput" rows="1" maxlength="300" placeholder="Ask a doubt or share a tip..." class="chat-composer-textarea flex-1 min-w-0 px-3 py-2.5 rounded-xl obs-input text-sm"></textarea>
+            <button type="button" id="chatSendBtn" class="px-3.5 min-h-[42px] rounded-xl btn-ink-primary text-xs font-semibold shrink-0 lg-spring">Send</button>
+          </div>
+          <div class="flex items-center justify-between text-[10px] text-[#6d7572] px-0.5">
+            <span>Enter to send &middot; Shift+Enter newline</span>
+            <span id="chatCharCount" class="font-mono tabular-nums">0/300</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Mobile Bottom Pill Dock (5 items preserved; Prep stays active workspace) -->
+  <div id="mobileDockScrim" class="mobile-nav md:hidden lg-bottom-scrim" aria-hidden="true"></div>
+  <nav id="mobileBottomNav" class="bottom-nav mobile-nav md:hidden lg-mobile-dock lg-surface-bar" aria-label="Mobile Navigation">
+    <div class="grid grid-cols-5 items-center gap-0.5">
+      <a href="/" data-mobile-nav="home" class="flex flex-col items-center justify-center min-h-[46px] rounded-full text-[10px] font-semibold text-[#a1a7a5] lg-spring">
+        <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+        <span>Home</span>
+      </a>
+      <a href="/vault" data-mobile-nav="vault" class="flex flex-col items-center justify-center min-h-[46px] rounded-full text-[10px] font-semibold text-[#a1a7a5] lg-spring">
+        <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        <span>Vault</span>
+      </a>
+      <a href="/prep" data-mobile-nav="prep" class="flex flex-col items-center justify-center min-h-[46px] rounded-full text-[10px] font-semibold text-[#a1a7a5] lg-spring">
+        <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+        <span>Prep</span>
+      </a>
+      <a href="/videos" data-mobile-nav="videos" class="flex flex-col items-center justify-center min-h-[46px] rounded-full text-[10px] font-semibold text-[#a1a7a5] lg-spring">
+        <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <span>Videos</span>
+      </a>
+      <button type="button" id="mobileChatNavBtn" data-mobile-nav="chat" class="flex flex-col items-center justify-center min-h-[46px] rounded-full text-[10px] font-semibold text-[#a1a7a5] lg-spring">
+        <svg class="w-4 h-4 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+        <span>Chat</span>
+      </button>
+    </div>
+  </nav>
+
+  <div id="portalToast" role="status" aria-live="polite" class="hidden fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-[120] max-w-[92vw] px-4 py-2.5 rounded-full lg-surface-bar text-[#f4f5f4] text-xs font-medium flex items-center gap-2 transition-all duration-200">
+    <span id="portalToastDot" class="w-2 h-2 rounded-full bg-[#14b8a6] shrink-0"></span>
+    <span id="portalToastMsg" class="truncate"></span>
+    <a id="portalToastLink" href="/" class="hidden underline font-bold text-[#2dd4bf] ml-1 shrink-0"></a>
+  </div>
+</body>
+</html>

@@ -26,6 +26,7 @@ const HTML_PAGES = [
   'vault.html',
   'prep.html',
   'papers.html',
+  'evaluate.html',
   'goals.html',
   'videos.html',
   'dashboard.html',
@@ -76,6 +77,12 @@ const HEADERS_CONTENT = `# Cloudflare Pages Edge Caching & Security Headers for 
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 
 /papers.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/evaluate
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/evaluate.html
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 
 /goals

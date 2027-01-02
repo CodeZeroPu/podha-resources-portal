@@ -405,6 +405,16 @@ test('3. Daily Limit Overrides: 3/day cap, 1/day 80-mark sub-cap, 20s cooldown, 
       if (url.endsWith('/rest/v1/rpc/consume_ai_paper_quota')) {
         return jsonFetchResponse(scenario.quotaRpcResponse, 200);
       }
+      if (url.endsWith('/rest/v1/rpc/consume_paid_paper_credit')) {
+        return jsonFetchResponse({
+          allowed: false,
+          source: 'none',
+          reason: 'no_credits',
+          paperCredits: 0,
+          evalCredits: 0,
+          retryAfterSeconds: 0
+        }, 200);
+      }
       if (url.includes('generativelanguage.googleapis.com')) {
         geminiCalled = true;
         throw new Error('Gemini must never be called when quota is denied');
@@ -547,10 +557,10 @@ test('4. Gemini 404/503 Model Fallback & Strict generationConfig (responseMimeTy
     'gemini-3.8-flash'
   ]);
 
-  // Strictly verify generationConfig omits temperature, topP, topK, candidateCount
+  // Strictly verify generationConfig sends ONLY responseMimeType & maxOutputTokens (4096 for 40m), omitting temperature/topP/topK/candidateCount
   assert.equal(capturedConfigs.length, 3);
   for (const cfg of capturedConfigs) {
-    assert.deepEqual(cfg, { responseMimeType: 'application/json' });
+    assert.deepEqual(cfg, { responseMimeType: 'application/json', maxOutputTokens: 4096 });
     assert.equal('temperature' in cfg, false);
     assert.equal('topP' in cfg, false);
     assert.equal('topK' in cfg, false);
@@ -561,6 +571,141 @@ test('4. Gemini 404/503 Model Fallback & Strict generationConfig (responseMimeTy
   assert.equal(insertedRow.created_by, VERIFIED_USER_ID);
   assert.equal(insertedRow.marks, 40);
   assert.equal(insertedRow.difficulty, 'tough_prelim');
+});
+
+test('4b. Starter Pack Paid Paper Credit Fallback: unlocks 80-mark paper (maxOutputTokens: 6144), routes to GEMINI_PAID_API_KEY, and auto-refunds on failure', async () => {
+  const paidEnv = {
+    ...TEST_ENV,
+    GEMINI_PAID_API_KEY: 'unit_test_paid_tier_key_placeholder'
+  };
+  const deductionId = '12345678-1234-4123-8123-123456789abc';
+  const full80Paper = makeValidSamplePaper({
+    maxMarks: 80,
+    durationMinutes: 120
+  });
+
+  let usedApiKeyUrl = '';
+  let captured80Config = null;
+  let finalizedDeductionId = null;
+
+  const successMockFetch = async (rawUrl, init = {}) => {
+    const url = String(rawUrl);
+    if (url.endsWith('/auth/v1/user')) {
+      return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
+    }
+    if (url.endsWith('/rest/v1/rpc/consume_ai_paper_quota')) {
+      return jsonFetchResponse({
+        allowed: false,
+        reason: 'full_paper_limit',
+        used: 1,
+        remaining: 2,
+        limit: 3,
+        fullUsed: 1,
+        fullRemaining: 0,
+        fullLimit: 1,
+        retryAfterSeconds: 0
+      });
+    }
+    if (url.endsWith('/rest/v1/rpc/consume_paid_paper_credit')) {
+      return jsonFetchResponse({
+        allowed: true,
+        source: 'paid',
+        reason: 'ok',
+        paperCredits: 19,
+        evalCredits: 10,
+        retryAfterSeconds: 0,
+        deductionId
+      });
+    }
+    if (url.includes('generativelanguage.googleapis.com/v1beta/models/')) {
+      usedApiKeyUrl = url;
+      captured80Config = JSON.parse(init.body).generationConfig;
+      return jsonFetchResponse({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(full80Paper) }] } }]
+      });
+    }
+    if (url.endsWith('/rest/v1/rpc/finalize_ai_credit_deduction')) {
+      finalizedDeductionId = JSON.parse(init.body).p_deduction_id;
+      return jsonFetchResponse({ finalized: true });
+    }
+    if (url.endsWith('/rest/v1/ai_generated_papers') && init.method === 'POST') {
+      return jsonFetchResponse([{ id: '77777777-8888-4777-8666-555555555555' }], 201);
+    }
+    throw new Error(`Unexpected URL in paid paper test: ${url}`);
+  };
+
+  const resPaid = await handleAiPaperRequest(
+    new Request('https://icse-podha.pages.dev/api/ai-paper', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${VALID_TOKEN}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        subject: 'Physics',
+        chapters: ['Force', 'Machines'],
+        marks: 80,
+        difficulty: 'board',
+        forceFresh: true
+      })
+    }),
+    paidEnv,
+    { fetchImpl: successMockFetch }
+  );
+
+  assert.equal(resPaid.status, 200);
+  const paidJson = await resPaid.json();
+  assert.equal(paidJson.billingSource, 'paid');
+  assert.equal(paidJson.quota.paperCredits, 19);
+  assert.ok(usedApiKeyUrl.includes('key=unit_test_paid_tier_key_placeholder'), 'Paid credit call must route to GEMINI_PAID_API_KEY');
+  assert.deepEqual(captured80Config, { responseMimeType: 'application/json', maxOutputTokens: 6144 });
+  assert.equal(finalizedDeductionId, deductionId);
+
+  // Verify auto-refund if Gemini fails on a paid paper credit
+  let refundedId = null;
+  const failMockFetch = async (rawUrl, init = {}) => {
+    const url = String(rawUrl);
+    if (url.endsWith('/auth/v1/user')) return jsonFetchResponse({ id: VERIFIED_USER_ID }, 200);
+    if (url.endsWith('/rest/v1/rpc/consume_ai_paper_quota')) {
+      return jsonFetchResponse({ allowed: false, reason: 'daily_limit', used: 3, remaining: 0, limit: 3, retryAfterSeconds: 0 });
+    }
+    if (url.endsWith('/rest/v1/rpc/consume_paid_paper_credit')) {
+      return jsonFetchResponse({ allowed: true, source: 'paid', reason: 'ok', paperCredits: 18, evalCredits: 10, deductionId });
+    }
+    if (url.includes('generativelanguage.googleapis.com')) {
+      return jsonFetchResponse({ error: { code: 500, message: 'Internal failure' } }, 500);
+    }
+    if (url.endsWith('/rest/v1/rpc/refund_ai_credit')) {
+      refundedId = JSON.parse(init.body).p_deduction_id;
+      return jsonFetchResponse({ refunded: true });
+    }
+    throw new Error(`Unexpected URL in paid refund test: ${url}`);
+  };
+
+  const resFail = await handleAiPaperRequest(
+    new Request('https://icse-podha.pages.dev/api/ai-paper', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${VALID_TOKEN}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        subject: 'Physics',
+        chapters: ['Force'],
+        marks: 40,
+        difficulty: 'board',
+        forceFresh: true
+      })
+    }),
+    paidEnv,
+    { fetchImpl: failMockFetch }
+  );
+
+  assert.equal(resFail.status, 502);
+  const failBody = await resFail.json();
+  assert.equal(failBody.creditRefunded, true);
+  assert.equal(refundedId, deductionId);
+  assert.equal(failBody.quota.paperCredits, 19);
 });
 
 test('5. Strict Schema & Request Validation rejects malformed AI JSON cleanly before DB persistence', async () => {

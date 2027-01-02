@@ -61,6 +61,7 @@
         <a href="/vault" data-nav-route="vault" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">PDF Vault</a>
         <a href="/prep" data-nav-route="prep" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Prep Tracker</a>
         <a href="/papers" data-nav-route="papers" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">AI Papers</a>
+        <a href="/evaluate" data-nav-route="evaluate" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Script Check</a>
         <a href="/goals" data-nav-route="goals" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Daily Goals</a>
         <a href="/videos" data-nav-route="videos" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Videos</a>
         <a href="/dashboard" data-nav-route="dashboard" class="px-3 py-1.5 rounded-full text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] hover:bg-white/[0.06] lg-spring">Dashboard</a>
@@ -116,14 +117,17 @@
   <div id="appWorkspaceShell" class="flex-1 flex flex-col md:flex-row min-w-0 max-w-[1380px] w-full mx-auto">
     <main class="papers-page-main flex-1 min-w-0 px-3.5 sm:px-6 pt-4 md:pt-6 space-y-5">
 
-      <!-- 2-Tab Segmented Top Switcher (Prep Tracker | AI Papers) -->
+      <!-- 3-Tab Segmented Top Switcher (Prep Tracker | AI Papers | Script Evaluator) -->
       <div class="prep-switcher flex flex-wrap items-center justify-between gap-2.5" data-print-hide>
-        <div class="inline-flex items-center p-1 rounded-full lg-surface-bar" role="tablist" aria-label="Prep and Practice Tools">
-          <a id="papersBackToPrepTab" href="/prep" role="tab" aria-selected="false" class="px-4 py-1.5 rounded-full text-xs font-semibold text-[#a1a7a5] hover:text-[#f4f5f4] lg-spring">
+        <div class="inline-flex items-center p-1 rounded-full lg-surface-bar overflow-x-auto max-w-full no-scrollbar" role="tablist" aria-label="Prep and Practice Tools">
+          <a id="papersBackToPrepTab" href="/prep" role="tab" aria-selected="false" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#a1a7a5] hover:text-[#f4f5f4] whitespace-nowrap lg-spring">
             Prep Tracker
           </a>
-          <a href="/papers" role="tab" aria-selected="true" aria-current="page" class="px-4 py-1.5 rounded-full text-xs font-semibold lg-pill-active lg-spring">
+          <a href="/papers" role="tab" aria-selected="true" aria-current="page" class="px-3.5 py-1.5 rounded-full text-xs font-semibold lg-pill-active whitespace-nowrap lg-spring">
             AI Papers
+          </a>
+          <a id="papersToEvaluateTab" href="/evaluate" role="tab" aria-selected="false" class="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#a1a7a5] hover:text-[#f4f5f4] whitespace-nowrap lg-spring">
+            Script Evaluator
           </a>
         </div>
         <a href="/vault?preset=prelims" class="text-xs font-medium text-[#a1a7a5] hover:text-[#f4f5f4] transition">
@@ -266,6 +270,26 @@
         </div>
       </section>
 
+      <!-- Compact ₹47 Board Starter Pack Card (Hidden in Print) -->
+      <section id="papersStarterPackCard" aria-labelledby="papersStarterPackHeading" class="starter-pack-card lg-surface-card rounded-[24px] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4" data-print-hide>
+        <div class="space-y-1.5 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full bg-[#14b8a6]/15 border border-[#14b8a6]/35 text-[10px] font-mono font-bold uppercase tracking-wider text-[#2dd4bf]">One-Time Top-Up &middot; No Expiry</span>
+            <span id="papersStarterWalletBadge" class="hidden px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/12 font-mono tabular-nums text-[11px] text-[#f4f5f4]">Pack Balance: 0 papers &bull; 0 checks</span>
+          </div>
+          <h2 id="papersStarterPackHeading" class="text-base sm:text-lg font-bold text-[#f4f5f4] tracking-tight">Board Starter Pack &mdash; &#8377;47 (One-Time)</h2>
+          <p class="text-xs text-[#a1a7a5] leading-relaxed">
+            <strong class="text-[#f4f5f4]">20 Fresh AI Papers</strong> (20/40/80 marks, no daily 80-mark cap) + <strong class="text-[#f4f5f4]">10 Handwritten Script Checks</strong> + Priority AI Queue + No Expiry.
+          </p>
+        </div>
+        <div class="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-1.5 shrink-0">
+          <button type="button" id="papersStarterBuyBtn" class="px-4 min-h-[42px] rounded-xl btn-ink-primary text-xs font-semibold whitespace-nowrap lg-spring">
+            Unlock Starter Pack &mdash; &#8377;47 (UPI)
+          </button>
+          <span id="papersStarterStatusNote" class="text-[10.5px] font-mono text-[#6d7572] text-center lg:text-right">Instant UPI activation &middot; Free daily quota stays free</span>
+        </div>
+      </section>
+
       <!-- Rendered CISCE Question Paper Workspace -->
       <section id="aiPaperResultSection" class="hidden space-y-3.5">
         <!-- Sticky Action Bar Above #aiPaperSheet -->
@@ -299,6 +323,7 @@
           <a href="/" class="hover:text-[#f4f5f4]">Home</a>
           <a href="/vault" class="hover:text-[#f4f5f4]">PDF Vault</a>
           <a href="/prep" class="hover:text-[#f4f5f4]">Prep Tracker</a>
+          <a href="/evaluate" class="hover:text-[#f4f5f4]">Script Check</a>
           <a href="/goals" class="hover:text-[#f4f5f4]">Daily Goals</a>
           <a href="/dashboard" class="hover:text-[#f4f5f4]">Dashboard</a>
           <button type="button" data-open-support class="hover:text-[#f4f5f4] transition">Support PoDha</button>

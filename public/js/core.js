@@ -1768,7 +1768,7 @@
       else el.removeAttribute('aria-current');
     });
 
-    const mobileTargetRoute = activeRoute === 'papers' ? 'prep' : activeRoute;
+    const mobileTargetRoute = (activeRoute === 'papers' || activeRoute === 'evaluate') ? 'prep' : activeRoute;
     document.querySelectorAll('[data-mobile-nav]').forEach(el => {
       const isActive = el.getAttribute('data-mobile-nav') === mobileTargetRoute;
       el.classList.toggle('lg-pill-active', isActive);

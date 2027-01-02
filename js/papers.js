@@ -38,6 +38,9 @@
   let aiHydratedUserId = null;
   let aiCooldownUntilMs = 0;
   let aiCooldownTimerId = null;
+  let aiWallet = { paperCredits: 0, evalCredits: 0 };
+  let aiCheckoutEnabled = false;
+  let aiBillingRedirecting = false;
 
   function core() {
     return window.PodhaCore;
@@ -55,6 +58,10 @@
     const backTab = document.getElementById('papersBackToPrepTab');
     if (backTab && aiSubjectId) {
       backTab.href = `/prep?subject=${encodeURIComponent(aiSubjectId)}`;
+    }
+    const evalTab = document.getElementById('papersToEvaluateTab');
+    if (evalTab) {
+      evalTab.href = aiSubjectId ? `/evaluate?subject=${encodeURIComponent(aiSubjectId)}` : '/evaluate';
     }
   }
 
@@ -102,6 +109,67 @@
     seed.forEach(ch => aiSelectedChapters.add(ch.title));
   }
 
+  /**
+   * Parses ?chapters= query parameter for weak-chapter deep-linking from /evaluate.
+   * Supports both '|'-delimited lists and comma-separated lists (matching syllabus
+   * chapter titles containing commas intact before splitting remaining segments).
+   */
+  function applyChaptersFromUrlParam(rawParam, subj) {
+    if (!rawParam || !subj || !Array.isArray(subj.chapters) || subj.chapters.length === 0) {
+      return false;
+    }
+    const raw = String(rawParam).trim();
+    if (!raw) return false;
+
+    const titleMap = new Map();
+    subj.chapters.forEach(ch => {
+      titleMap.set(ch.title.trim().toLowerCase(), ch.title);
+    });
+
+    const matched = new Set();
+
+    if (raw.includes('|')) {
+      raw.split('|').forEach(part => {
+        const clean = part.trim().toLowerCase();
+        if (!clean) return;
+        if (titleMap.has(clean)) {
+          matched.add(titleMap.get(clean));
+        } else {
+          for (const [normKey, canonicalTitle] of titleMap.entries()) {
+            if (normKey.includes(clean) || clean.includes(normKey)) {
+              matched.add(canonicalTitle);
+              break;
+            }
+          }
+        }
+      });
+    } else {
+      // Match multi-part chapter names (which may themselves contain commas) longest-first
+      let remaining = raw.toLowerCase();
+      const sortedEntries = Array.from(titleMap.entries()).sort((a, b) => b[0].length - a[0].length);
+      for (const [normKey, canonicalTitle] of sortedEntries) {
+        if (remaining.includes(normKey)) {
+          matched.add(canonicalTitle);
+          remaining = remaining.replace(normKey, ' ');
+        }
+      }
+      remaining.split(',').forEach(part => {
+        const clean = part.trim();
+        if (clean.length < 3) return;
+        for (const [normKey, canonicalTitle] of titleMap.entries()) {
+          if (normKey.includes(clean)) {
+            matched.add(canonicalTitle);
+            break;
+          }
+        }
+      });
+    }
+
+    if (matched.size === 0) return false;
+    aiSelectedChapters = new Set(Array.from(matched).slice(0, AI_MAX_CHAPTERS));
+    return true;
+  }
+
   function getRemainingCooldownSeconds() {
     if (!aiCooldownUntilMs) return 0;
     const diff = Math.ceil((aiCooldownUntilMs - Date.now()) / 1000);
@@ -131,8 +199,17 @@
     }, 1000);
   }
 
-  function applyServerQuota(rawQuota) {
-    if (!rawQuota || typeof rawQuota !== 'object') return;
+  function applyServerQuota(rawQuota, rawWallet) {
+    if (rawWallet && typeof rawWallet === 'object') {
+      aiWallet = {
+        paperCredits: Math.max(0, Math.floor(Number(rawWallet.paperCredits) || 0)),
+        evalCredits: Math.max(0, Math.floor(Number(rawWallet.evalCredits) || 0))
+      };
+    }
+    if (!rawQuota || typeof rawQuota !== 'object') {
+      renderAiStudio();
+      return;
+    }
     const limit = Number.isFinite(Number(rawQuota.limit)) ? Number(rawQuota.limit) : 3;
     const used = Number.isFinite(Number(rawQuota.used)) ? Number(rawQuota.used) : 0;
     const remaining = Number.isFinite(Number(rawQuota.remaining)) ? Number(rawQuota.remaining) : Math.max(0, limit - used);
@@ -140,6 +217,13 @@
     const fullUsed = Number.isFinite(Number(rawQuota.fullUsed)) ? Number(rawQuota.fullUsed) : 0;
     const fullRemaining = Number.isFinite(Number(rawQuota.fullRemaining)) ? Number(rawQuota.fullRemaining) : Math.max(0, fullLimit - fullUsed);
     const retrySec = Number.isFinite(Number(rawQuota.retryAfterSeconds)) ? Math.max(0, Math.ceil(Number(rawQuota.retryAfterSeconds))) : 0;
+
+    if (Number.isFinite(Number(rawQuota.paperCredits))) {
+      aiWallet.paperCredits = Math.max(0, Math.floor(Number(rawQuota.paperCredits)));
+    }
+    if (Number.isFinite(Number(rawQuota.evalCredits))) {
+      aiWallet.evalCredits = Math.max(0, Math.floor(Number(rawQuota.evalCredits)));
+    }
 
     aiQuota = {
       allowed: Boolean(rawQuota.allowed),
@@ -153,7 +237,7 @@
       globalExhausted: Boolean(rawQuota.globalExhausted)
     };
 
-    if (aiQuota.fullRemaining <= 0 && aiMarks === 80) {
+    if (aiQuota.fullRemaining <= 0 && aiWallet.paperCredits <= 0 && aiMarks === 80) {
       aiMarks = 40;
     }
 
@@ -265,7 +349,8 @@
 
   function renderAiPatternAndDifficultyPills() {
     const signedIn = Boolean(core().state.user);
-    const fullExhausted = signedIn && aiQuota.fullRemaining <= 0;
+    const hasPackCredits = signedIn && aiWallet.paperCredits > 0;
+    const fullExhausted = signedIn && aiQuota.fullRemaining <= 0 && !hasPackCredits;
 
     document.querySelectorAll('[data-ai-marks]').forEach(btn => {
       const m = Number(btn.getAttribute('data-ai-marks'));
@@ -286,7 +371,13 @@
 
     const sub80 = document.getElementById('aiPaperMarks80Sub');
     if (sub80) {
-      sub80.textContent = fullExhausted ? '1/1 Daily Slot Used' : 'Full ICSE Board';
+      if (signedIn && aiQuota.fullRemaining <= 0 && hasPackCredits) {
+        sub80.textContent = 'Uses 1 Pack Credit';
+      } else if (fullExhausted) {
+        sub80.textContent = '1/1 Daily Slot Used';
+      } else {
+        sub80.textContent = 'Full ICSE Board';
+      }
     }
 
     document.querySelectorAll('[data-ai-difficulty]').forEach(btn => {
@@ -369,6 +460,47 @@
     });
   }
 
+  function renderPapersStarterPackCard() {
+    const signedIn = Boolean(core().state.user);
+    const packCard = document.getElementById('papersStarterPackCard');
+    const walletBadge = document.getElementById('papersStarterWalletBadge');
+    const buyBtn = document.getElementById('papersStarterBuyBtn');
+    const statusNote = document.getElementById('papersStarterStatusNote');
+
+    if (walletBadge) {
+      walletBadge.classList.toggle('hidden', !signedIn);
+      if (signedIn) {
+        walletBadge.textContent = `Pack Balance: ${aiWallet.paperCredits} papers \u2022 ${aiWallet.evalCredits} checks`;
+      }
+    }
+
+    const freeExhausted = signedIn && (aiQuota.remaining <= 0 || aiQuota.globalExhausted || (aiMarks === 80 && aiQuota.fullRemaining <= 0));
+    if (packCard) {
+      packCard.classList.toggle('starter-pack-card--highlight', Boolean(freeExhausted && aiWallet.paperCredits <= 0));
+    }
+
+    if (buyBtn) {
+      if (!signedIn) {
+        buyBtn.disabled = false;
+        buyBtn.textContent = 'Sign in to Unlock \u2014 \u20B947';
+      } else if (!aiCheckoutEnabled) {
+        buyBtn.disabled = true;
+        buyBtn.textContent = 'UPI Checkout Launching Soon';
+      } else {
+        buyBtn.disabled = aiBillingRedirecting;
+        buyBtn.textContent = aiBillingRedirecting
+          ? 'Opening Razorpay UPI...'
+          : 'Unlock Starter Pack \u2014 \u20B947 (UPI)';
+      }
+    }
+
+    if (statusNote) {
+      statusNote.textContent = !signedIn || aiCheckoutEnabled
+        ? 'Instant UPI activation \u00B7 Credits never expire'
+        : 'Free daily quota stays free \u00B7 Paid UPI top-ups activating soon';
+    }
+  }
+
   function renderAiQuotaAndControls() {
     const c = core();
     const signedIn = Boolean(c.state.user);
@@ -386,15 +518,20 @@
     if (loadingBox) loadingBox.classList.toggle('hidden', !aiGenerating);
 
     renderAiPatternAndDifficultyPills();
+    renderPapersStarterPackCard();
     if (!signedIn) return;
 
     const cooldownRem = getRemainingCooldownSeconds();
+    const hasPackCredits = aiWallet.paperCredits > 0;
+    const packSuffix = hasPackCredits ? ` \u2022 Pack: ${aiWallet.paperCredits}` : '';
 
     if (quotaPill) {
       if (aiQuota.globalExhausted) {
-        quotaPill.textContent = "Today's free AI pool is full \u2022 Cached papers unlimited";
+        quotaPill.textContent = hasPackCredits
+          ? `Free daily pool full${packSuffix} papers left`
+          : "Today's free AI pool is full \u2022 Cached papers unlimited";
       } else {
-        quotaPill.textContent = `${aiQuota.remaining}/${aiQuota.limit} fresh papers left today \u2022 ${aiQuota.fullRemaining} full 80-mark left`;
+        quotaPill.textContent = `${aiQuota.remaining}/${aiQuota.limit} fresh papers left today \u2022 ${aiQuota.fullRemaining} full 80-mark left${packSuffix}`;
       }
     }
 
@@ -409,12 +546,14 @@
     }
 
     if (quotaHint) {
-      if (aiQuota.globalExhausted) {
+      if (aiQuota.globalExhausted && !hasPackCredits) {
         quotaHint.textContent = "Today's site-wide 300/day free fresh pool is full (resets midnight IST). Cached topic sets remain unlimited.";
-      } else if (aiQuota.remaining <= 0) {
+      } else if (aiQuota.remaining <= 0 && !hasPackCredits) {
         quotaHint.textContent = 'Daily limit of 3 fresh papers reached (resets midnight IST). Matching cached topic sets remain unlimited!';
-      } else if (aiQuota.fullRemaining <= 0) {
+      } else if (aiQuota.fullRemaining <= 0 && !hasPackCredits) {
         quotaHint.textContent = '1/1 daily fresh 80-mark slot used (resets midnight IST). 20 & 40-mark fresh papers and recent papers remain available.';
+      } else if (hasPackCredits) {
+        quotaHint.textContent = 'Free daily slots are used first; Starter Pack paper credits unlock extra fresh & 80-mark papers anytime.';
       } else {
         quotaHint.textContent = 'Matching cached topic sets open free with zero quota cost. Resets daily at midnight IST.';
       }
@@ -427,13 +566,15 @@
     }
 
     if (freshBtn) {
+      const freeSlotBlocked =
+        aiQuota.globalExhausted ||
+        aiQuota.remaining <= 0 ||
+        (aiMarks === 80 && aiQuota.fullRemaining <= 0);
       const freshBlocked =
         aiGenerating ||
         noChapters ||
         cooldownRem > 0 ||
-        aiQuota.globalExhausted ||
-        aiQuota.remaining <= 0 ||
-        (aiMarks === 80 && aiQuota.fullRemaining <= 0);
+        (freeSlotBlocked && !hasPackCredits);
       freshBtn.disabled = freshBlocked;
     }
 
@@ -463,6 +604,7 @@
     if (!c.state.user) {
       aiHydratedUserId = null;
       aiRecentPapers = [];
+      aiWallet = { paperCredits: 0, evalCredits: 0 };
       renderAiQuotaAndControls();
       return;
     }
@@ -478,26 +620,92 @@
     }
 
     try {
-      const res = await fetch('/api/ai-paper', {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json'
+      const [res, billingRes] = await Promise.all([
+        fetch('/api/ai-paper', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json'
+          }
+        }),
+        fetch('/api/billing/status', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json'
+          }
+        }).catch(() => null)
+      ]);
+
+      if (billingRes && billingRes.ok) {
+        const bData = await billingRes.json().catch(() => ({}));
+        aiCheckoutEnabled = Boolean(bData && bData.checkoutEnabled);
+        if (bData && bData.wallet) {
+          aiWallet = {
+            paperCredits: Math.max(0, Math.floor(Number(bData.wallet.paperCredits) || 0)),
+            evalCredits: Math.max(0, Math.floor(Number(bData.wallet.evalCredits) || 0))
+          };
         }
-      });
-      if (!res.ok) return;
+      }
+
+      if (!res.ok) {
+        renderAiQuotaAndControls();
+        return;
+      }
       const data = await res.json();
       aiHydratedUserId = c.state.user.id;
       if (Array.isArray(data.recentPapers)) {
         aiRecentPapers = data.recentPapers;
       }
       if (data.quota) {
-        applyServerQuota(data.quota);
+        applyServerQuota(data.quota, data.wallet);
       } else {
         renderAiQuotaAndControls();
       }
     } catch (_) {
       renderAiQuotaAndControls();
+    }
+  }
+
+  async function handlePapersStarterPackPurchase() {
+    const c = core();
+    if (!c.state.user) {
+      c.signInWithGoogle();
+      return;
+    }
+    if (!aiCheckoutEnabled || aiBillingRedirecting) return;
+
+    const token = await getVerifiedAccessToken();
+    if (!token) {
+      c.showToast('Please sign in again to continue', 'amber');
+      return;
+    }
+
+    aiBillingRedirecting = true;
+    renderPapersStarterPackCard();
+
+    try {
+      const res = await fetch('/api/billing/create-link', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify({ packId: 'starter_47', returnPath: '/papers' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.checkoutUrl) {
+        c.showToast((data && data.error) || 'UPI checkout is activating soon', 'amber');
+        aiBillingRedirecting = false;
+        renderPapersStarterPackCard();
+        return;
+      }
+      window.location.href = data.checkoutUrl;
+    } catch (_) {
+      c.showToast('Unable to reach payment service right now', 'amber');
+      aiBillingRedirecting = false;
+      renderPapersStarterPackCard();
     }
   }
 
@@ -592,6 +800,8 @@
         sourceBadge.textContent = 'Opened from My Recent Papers';
       } else if (meta.cached) {
         sourceBadge.textContent = 'Cached Topic Set \u2022 0 Quota Used';
+      } else if (meta.billingSource === 'paid') {
+        sourceBadge.textContent = 'Starter Pack Credit \u2022 Fresh CISCE Paper';
       } else {
         sourceBadge.textContent = 'Fresh CISCE Paper Generated';
       }
@@ -917,14 +1127,15 @@
 
       const data = await res.json().catch(() => ({}));
       if (data && data.quota) {
-        applyServerQuota(data.quota);
+        applyServerQuota(data.quota, data.wallet);
       }
 
       if (!res.ok) {
         if (res.status === 429 && data && data.retryAfterSeconds) {
           startAiCooldownTicker(data.retryAfterSeconds);
         }
-        showAiError((data && data.error) || 'Could not generate test paper right now. Please try again.');
+        const refundNote = data && data.creditRefunded ? ' (Your Starter Pack credit was automatically refunded.)' : '';
+        showAiError(((data && data.error) || 'Could not generate test paper right now. Please try again.') + refundNote);
         return;
       }
 
@@ -958,9 +1169,17 @@
         }
       }
 
-      renderGeneratedPaper(data.paper, { cached: Boolean(data.cached), fromRecent: false });
+      renderGeneratedPaper(data.paper, {
+        cached: Boolean(data.cached),
+        fromRecent: false,
+        billingSource: data.billingSource || 'free'
+      });
       c.showToast(
-        data.cached ? 'Loaded cached CISCE paper (0 quota used)' : 'Generated fresh CISCE practice paper',
+        data.cached
+          ? 'Loaded cached CISCE paper (0 quota used)'
+          : (data.billingSource === 'paid'
+              ? 'Generated fresh CISCE paper (1 Starter Pack credit used)'
+              : 'Generated fresh CISCE practice paper'),
         'emerald'
       );
 
@@ -1149,6 +1368,11 @@
       printBtn.addEventListener('click', triggerAiPaperPrint);
     }
 
+    const packBuyBtn = document.getElementById('papersStarterBuyBtn');
+    if (packBuyBtn) {
+      packBuyBtn.addEventListener('click', handlePapersStarterPackPurchase);
+    }
+
     c.onAuthChange(() => {
       showAiError('');
       hydrateAiQuotaAndHistory(false);
@@ -1164,6 +1388,20 @@
     if (params.get('subject')) {
       aiSubjectId = params.get('subject');
     }
+    const rawChaptersParam = params.get('chapters') || '';
+    const paymentSuccess = params.get('payment') === 'success';
+    if (paymentSuccess) {
+      try {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('payment');
+        cleanUrl.searchParams.delete('razorpay_payment_id');
+        cleanUrl.searchParams.delete('razorpay_payment_link_id');
+        cleanUrl.searchParams.delete('razorpay_payment_link_reference_id');
+        cleanUrl.searchParams.delete('razorpay_payment_link_status');
+        cleanUrl.searchParams.delete('razorpay_signature');
+        window.history.replaceState({}, document.title, cleanUrl.pathname + (cleanUrl.search || ''));
+      } catch (_) {}
+    }
 
     initAiPaperStudioControls();
     c.onDataChange(() => {
@@ -1172,14 +1410,27 @@
 
     await c.loadSyllabus();
     const subjects = getAiSubjectList();
-    if (subjects.length > 0 && !subjects.some(s => s.subjectId === aiSubjectId)) {
-      aiSubjectId = subjects[0].subjectId;
+    if (subjects.length > 0) {
+      if (!subjects.some(s => s.subjectId === aiSubjectId)) {
+        const byName = findSubjectByDisplayName(aiSubjectId);
+        aiSubjectId = byName ? byName.subjectId : subjects[0].subjectId;
+      }
     }
-    setDefaultChaptersForAiSubject(getAiSubjectRecord(aiSubjectId));
+    const activeSubjRecord = getAiSubjectRecord(aiSubjectId);
+    if (!applyChaptersFromUrlParam(rawChaptersParam, activeSubjRecord)) {
+      setDefaultChaptersForAiSubject(activeSubjRecord);
+    }
     renderAiStudio();
 
     if (c.state.user) {
-      hydrateAiQuotaAndHistory(false);
+      await hydrateAiQuotaAndHistory(true);
+    }
+
+    if (paymentSuccess) {
+      c.showToast('Payment completed! Syncing your Board Starter Pack credits...', 'emerald');
+      setTimeout(() => {
+        if (c.state.user) hydrateAiQuotaAndHistory(true);
+      }, 2400);
     }
   });
 })();

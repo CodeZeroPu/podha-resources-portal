@@ -30,6 +30,8 @@ export const ALLOWED_MARKS = Object.freeze([20, 40, 80]);
 export const ALLOWED_DIFFICULTIES = Object.freeze(['board', 'competency', 'tough_prelim']);
 export const MAX_CHAPTERS_PER_PAPER = 15;
 export const MAX_POST_BODY_BYTES = 32 * 1024;
+export const PAPER_MAX_OUTPUT_TOKENS_80 = 6144;
+export const PAPER_MAX_OUTPUT_TOKENS_COMPACT = 4096;
 
 export const DEFAULT_GEMINI_MODELS = Object.freeze([
   'gemini-3.5-flash-lite',
@@ -204,6 +206,13 @@ export function normalizeQuotaPayload(raw) {
     ? src.allowed
     : (remaining > 0 && !globalExhausted && retryAfterSeconds === 0);
 
+  const paperCredits = Number.isFinite(Number(src.paperCredits)) && Number(src.paperCredits) >= 0
+    ? Math.floor(Number(src.paperCredits))
+    : 0;
+  const evalCredits = Number.isFinite(Number(src.evalCredits)) && Number(src.evalCredits) >= 0
+    ? Math.floor(Number(src.evalCredits))
+    : 0;
+
   return {
     allowed,
     reason,
@@ -217,6 +226,8 @@ export function normalizeQuotaPayload(raw) {
     globalUsed,
     globalLimit,
     globalExhausted,
+    paperCredits,
+    evalCredits,
     usageDate: typeof src.usageDate === 'string' ? src.usageDate : null
   };
 }
@@ -572,7 +583,7 @@ export function validateGeneratedPaperSchema(rawPaper, context = {}) {
   };
 }
 
-async function verifySupabaseUser(accessToken, sbConfig, fetchImpl) {
+export async function verifySupabaseUser(accessToken, sbConfig, fetchImpl) {
   const res = await fetchImpl(`${sbConfig.supabaseUrl}/auth/v1/user`, {
     method: 'GET',
     headers: {
@@ -587,6 +598,108 @@ async function verifySupabaseUser(accessToken, sbConfig, fetchImpl) {
     return null;
   }
   return { id: data.id };
+}
+
+export async function fetchUserAiWallet(accessToken, sbConfig, fetchImpl) {
+  try {
+    const res = await fetchImpl(`${sbConfig.supabaseUrl}/rest/v1/rpc/get_user_ai_wallet`, {
+      method: 'POST',
+      headers: {
+        apikey: sbConfig.supabaseAnonKey,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({})
+    });
+    if (!res.ok) {
+      return { paperCredits: 0, evalCredits: 0, lifetimePapersPurchased: 0, lifetimeEvalsPurchased: 0, recentOrders: [] };
+    }
+    const raw = await res.json().catch(() => null);
+    if (!raw || typeof raw !== 'object') {
+      return { paperCredits: 0, evalCredits: 0, lifetimePapersPurchased: 0, lifetimeEvalsPurchased: 0, recentOrders: [] };
+    }
+    return {
+      paperCredits: Math.max(0, Math.floor(Number(raw.paperCredits) || 0)),
+      evalCredits: Math.max(0, Math.floor(Number(raw.evalCredits) || 0)),
+      lifetimePapersPurchased: Math.max(0, Math.floor(Number(raw.lifetimePapersPurchased) || 0)),
+      lifetimeEvalsPurchased: Math.max(0, Math.floor(Number(raw.lifetimeEvalsPurchased) || 0)),
+      recentOrders: Array.isArray(raw.recentOrders) ? raw.recentOrders.slice(0, 5) : []
+    };
+  } catch {
+    return { paperCredits: 0, evalCredits: 0, lifetimePapersPurchased: 0, lifetimeEvalsPurchased: 0, recentOrders: [] };
+  }
+}
+
+async function tryConsumePaidPaperCredit(accessToken, sbConfig, fetchImpl) {
+  try {
+    const res = await fetchImpl(`${sbConfig.supabaseUrl}/rest/v1/rpc/consume_paid_paper_credit`, {
+      method: 'POST',
+      headers: {
+        apikey: sbConfig.supabaseAnonKey,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({
+        p_cooldown_seconds: COOLDOWN_SECONDS
+      })
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (!data || typeof data !== 'object') return null;
+    return {
+      allowed: Boolean(data.allowed),
+      source: data.source === 'paid' ? 'paid' : 'none',
+      reason: typeof data.reason === 'string' ? data.reason : 'no_credits',
+      paperCredits: Math.max(0, Math.floor(Number(data.paperCredits) || 0)),
+      evalCredits: Math.max(0, Math.floor(Number(data.evalCredits) || 0)),
+      retryAfterSeconds: Math.max(0, Math.ceil(Number(data.retryAfterSeconds) || 0)),
+      deductionId: typeof data.deductionId === 'string' && UUID_RE.test(data.deductionId) ? data.deductionId : null
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function refundPaidAiCredit(deductionId, accessToken, sbConfig, fetchImpl) {
+  if (!deductionId || !UUID_RE.test(String(deductionId))) return false;
+  try {
+    const res = await fetchImpl(`${sbConfig.supabaseUrl}/rest/v1/rpc/refund_ai_credit`, {
+      method: 'POST',
+      headers: {
+        apikey: sbConfig.supabaseAnonKey,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({ p_deduction_id: deductionId })
+    });
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => null);
+    return Boolean(data && data.refunded);
+  } catch {
+    return false;
+  }
+}
+
+export async function finalizePaidAiCredit(deductionId, accessToken, sbConfig, fetchImpl) {
+  if (!deductionId || !UUID_RE.test(String(deductionId))) return false;
+  try {
+    await fetchImpl(`${sbConfig.supabaseUrl}/rest/v1/rpc/finalize_ai_credit_deduction`, {
+      method: 'POST',
+      headers: {
+        apikey: sbConfig.supabaseAnonKey,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({ p_deduction_id: deductionId })
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function fetchReadOnlyQuota(accessToken, sbConfig, fetchImpl) {
@@ -734,8 +847,11 @@ async function insertGeneratedPaper(record, accessToken, sbConfig, fetchImpl) {
   return inserted && typeof inserted.id === 'string' ? inserted.id : null;
 }
 
-export async function generatePaperWithGeminiFallback(cleanInput, env = {}, fetchImpl = fetch) {
-  const apiKey = String((env && env.GEMINI_API_KEY) || '').trim();
+export async function generatePaperWithGeminiFallback(cleanInput, env = {}, fetchImpl = fetch, options = {}) {
+  const usePaidKey = options && options.billingSource === 'paid';
+  const apiKey = usePaidKey
+    ? String((env && (env.GEMINI_PAID_API_KEY || env.GEMINI_API_KEY)) || '').trim()
+    : String((env && env.GEMINI_API_KEY) || '').trim();
   if (!apiKey) {
     const err = new Error('AI paper generation is not configured on this server.');
     err.code = 'MISSING_GEMINI_KEY';
@@ -744,8 +860,11 @@ export async function generatePaperWithGeminiFallback(cleanInput, env = {}, fetc
 
   const models = resolveGeminiModelChain(env);
   const prompt = buildCiscePaperPrompt(cleanInput);
+  const maxOutputTokens = cleanInput.marks === 80
+    ? PAPER_MAX_OUTPUT_TOKENS_80
+    : PAPER_MAX_OUTPUT_TOKENS_COMPACT;
 
-  // CRITICAL: Send ONLY { responseMimeType: 'application/json' } in generationConfig
+  // CRITICAL: Send ONLY responseMimeType & maxOutputTokens in generationConfig (no temperature/topP/topK/candidateCount)
   const requestPayload = {
     contents: [
       {
@@ -754,7 +873,8 @@ export async function generatePaperWithGeminiFallback(cleanInput, env = {}, fetc
       }
     ],
     generationConfig: {
-      responseMimeType: 'application/json'
+      responseMimeType: 'application/json',
+      maxOutputTokens
     }
   };
 
@@ -894,16 +1014,25 @@ export async function handleAiPaperRequest(request, env = {}, options = {}) {
     return jsonResponse({ error: SIGN_IN_REQUIRED_ERROR }, 401);
   }
 
-  // 3. GET /api/ai-paper -> { quota, recentPapers }
+  // 3. GET /api/ai-paper -> { quota, paperCredits, evalCredits, wallet, recentPapers }
   if (method === 'GET') {
     try {
-      const [quota, recentPapers] = await Promise.all([
+      const [quota, wallet, recentPapers] = await Promise.all([
         fetchReadOnlyQuota(accessToken, sbConfig, fetchImpl),
+        fetchUserAiWallet(accessToken, sbConfig, fetchImpl),
         fetchUserRecentPapers(verifiedUser.id, accessToken, sbConfig, fetchImpl)
       ]);
+      const enrichedQuota = {
+        ...quota,
+        paperCredits: wallet.paperCredits,
+        evalCredits: wallet.evalCredits
+      };
       return jsonResponse({
         ok: true,
-        quota,
+        quota: enrichedQuota,
+        paperCredits: wallet.paperCredits,
+        evalCredits: wallet.evalCredits,
+        wallet,
         recentPapers
       });
     } catch {
@@ -970,16 +1099,19 @@ export async function handleAiPaperRequest(request, env = {}, options = {}) {
     }
   }
 
-  // 6. Verify GEMINI_API_KEY exists BEFORE consuming the user's daily quota
-  if (!String((env && env.GEMINI_API_KEY) || '').trim()) {
+  // 6. Verify GEMINI_API_KEY (or GEMINI_PAID_API_KEY) exists BEFORE consuming quota
+  if (!String((env && (env.GEMINI_API_KEY || env.GEMINI_PAID_API_KEY)) || '').trim()) {
     return jsonResponse(
       { error: 'AI paper generation is not configured on this server yet.' },
       503
     );
   }
 
-  // 7. Atomically check & consume quota + cooldown + 80-mark sub-cap + 300/day global cap
+  // 7. Atomically check & consume daily free quota; if exhausted (and not on cooldown), fallback to Starter Pack paper_credits
   let quotaResult;
+  let billingSource = 'free';
+  let paidDeductionId = null;
+
   try {
     quotaResult = await consumeFreshQuota(cleanInput.marks, accessToken, sbConfig, fetchImpl);
   } catch {
@@ -987,6 +1119,30 @@ export async function handleAiPaperRequest(request, env = {}, options = {}) {
       { error: 'Unable to verify daily AI paper quota. Ensure supabase/ai_paper_generator.sql has been applied.' },
       502
     );
+  }
+
+  if (!quotaResult.allowed && quotaResult.reason !== 'cooldown' && !(quotaResult.retryAfterSeconds > 0)) {
+    const paidAttempt = await tryConsumePaidPaperCredit(accessToken, sbConfig, fetchImpl);
+    if (paidAttempt && paidAttempt.allowed) {
+      billingSource = 'paid';
+      paidDeductionId = paidAttempt.deductionId;
+      quotaResult = {
+        ...quotaResult,
+        allowed: true,
+        reason: 'ok',
+        paperCredits: paidAttempt.paperCredits,
+        evalCredits: paidAttempt.evalCredits
+      };
+    } else if (paidAttempt && paidAttempt.reason === 'cooldown' && paidAttempt.retryAfterSeconds > 0) {
+      quotaResult = {
+        ...quotaResult,
+        allowed: false,
+        reason: 'cooldown',
+        retryAfterSeconds: paidAttempt.retryAfterSeconds,
+        paperCredits: paidAttempt.paperCredits,
+        evalCredits: paidAttempt.evalCredits
+      };
+    }
   }
 
   if (!quotaResult.allowed) {
@@ -1000,6 +1156,7 @@ export async function handleAiPaperRequest(request, env = {}, options = {}) {
         error: message,
         reason: quotaResult.reason || 'quota_exceeded',
         retryAfterSeconds: quotaResult.retryAfterSeconds || 0,
+        canBuyPack: quotaResult.reason !== 'cooldown' && !(quotaResult.retryAfterSeconds > 0),
         quota: quotaResult
       },
       429,
@@ -1010,8 +1167,15 @@ export async function handleAiPaperRequest(request, env = {}, options = {}) {
   // 8. Generate paper via Gemini REST API with ordered model fallbacks + strict JSON validation
   let generated;
   try {
-    generated = await generatePaperWithGeminiFallback(cleanInput, env, fetchImpl);
+    generated = await generatePaperWithGeminiFallback(cleanInput, env, fetchImpl, { billingSource });
   } catch (genErr) {
+    let creditRefunded = false;
+    if (billingSource === 'paid' && paidDeductionId) {
+      creditRefunded = await refundPaidAiCredit(paidDeductionId, accessToken, sbConfig, fetchImpl);
+      if (creditRefunded) {
+        quotaResult.paperCredits = (quotaResult.paperCredits || 0) + 1;
+      }
+    }
     const status = genErr && Number.isInteger(genErr.statusCode) ? genErr.statusCode : 502;
     const safeError =
       genErr && (genErr.code === 'INVALID_AI_JSON' || genErr.code === 'INVALID_AI_SCHEMA')
@@ -1021,10 +1185,15 @@ export async function handleAiPaperRequest(request, env = {}, options = {}) {
       {
         error: safeError,
         code: (genErr && genErr.code) || 'GENERATION_FAILED',
+        creditRefunded,
         quota: quotaResult
       },
       status
     );
+  }
+
+  if (billingSource === 'paid' && paidDeductionId) {
+    await finalizePaidAiCredit(paidDeductionId, accessToken, sbConfig, fetchImpl);
   }
 
   // 9. Persist validated paper to public.ai_generated_papers
@@ -1056,6 +1225,7 @@ export async function handleAiPaperRequest(request, env = {}, options = {}) {
     paperId,
     cacheKey,
     modelUsed: generated.modelUsed,
+    billingSource,
     quota: quotaResult
   });
 }

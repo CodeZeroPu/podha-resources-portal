@@ -33,6 +33,12 @@
 /papers.html
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 
+/evaluate
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
+/evaluate.html
+  Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
+
 /goals
   Cache-Control: public, max-age=0, s-maxage=300, must-revalidate
 

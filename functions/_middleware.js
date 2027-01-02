@@ -39,7 +39,7 @@ function applySecurityAndCorsHeaders(headers, request, env) {
   const allowedOrigin = getSameOriginCorsOrigin(request, env);
   if (allowedOrigin) {
     headers.set('Access-Control-Allow-Origin', allowedOrigin);
-    headers.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
+    headers.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, DELETE, OPTIONS');
     headers.set('Access-Control-Allow-Headers', 'Origin, Range, Content-Type, Accept, Authorization');
     headers.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
     headers.set('Vary', 'Origin');

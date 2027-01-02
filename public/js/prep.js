@@ -24,6 +24,12 @@
       const el = document.getElementById(id);
       if (el) el.href = targetHref;
     });
+    const evalTab = document.getElementById('prepTopEvaluateTab');
+    if (evalTab) {
+      evalTab.href = activeSubjectId
+        ? `/evaluate?subject=${encodeURIComponent(activeSubjectId)}`
+        : '/evaluate';
+    }
   }
 
   function syncUrl() {

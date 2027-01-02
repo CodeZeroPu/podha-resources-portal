@@ -124,17 +124,92 @@ const RATE_LIMIT_POLICIES = {
     windowMs: 5 * 60 * 1000,
     max: Math.max(1, Number(process.env.RATE_LIMIT_AI_PAPER_MAX) || 45),
     message: 'Too many test paper requests from this network. Please wait a moment and try again.'
+  },
+  aiEvaluate: {
+    key: 'ai-evaluate',
+    windowMs: 5 * 60 * 1000,
+    max: Math.max(1, Number(process.env.RATE_LIMIT_AI_EVAL_MAX) || 40),
+    message: 'Too many script evaluation requests from this network. Please wait a moment and try again.'
+  },
+  billing: {
+    key: 'billing',
+    windowMs: 5 * 60 * 1000,
+    max: Math.max(1, Number(process.env.RATE_LIMIT_BILLING_MAX) || 60),
+    message: 'Too many billing requests. Please wait a moment and try again.'
   }
 };
 
-let aiPaperModulePromise = null;
-function loadAiPaperFunctionModule() {
-  if (!aiPaperModulePromise) {
+const pagesFunctionModuleCache = new Map();
+function loadPagesFunctionModule(relSegments) {
+  const cacheKey = relSegments.join('/');
+  if (!pagesFunctionModuleCache.has(cacheKey)) {
     const { pathToFileURL } = require('url');
-    const modUrl = pathToFileURL(path.join(__dirname, 'functions', 'api', 'ai-paper.js')).href;
-    aiPaperModulePromise = import(modUrl);
+    const modUrl = pathToFileURL(path.join(__dirname, 'functions', ...relSegments)).href;
+    pagesFunctionModuleCache.set(cacheKey, import(modUrl));
   }
-  return aiPaperModulePromise;
+  return pagesFunctionModuleCache.get(cacheKey);
+}
+
+function dispatchPagesFunction(req, res, reqUrl, relSegments, handlerName, maxBodyBytes = 32 * 1024) {
+  const chunks = [];
+  let totalBytes = 0;
+  let aborted = false;
+
+  req.on('data', chunk => {
+    totalBytes += chunk.length;
+    if (totalBytes > maxBodyBytes) {
+      aborted = true;
+      res.writeHead(maxBodyBytes > 1024 * 1024 ? 400 : 413, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store'
+      });
+      res.end(JSON.stringify({ error: 'Request payload exceeds allowed size limit.' }));
+      req.destroy();
+      return;
+    }
+    chunks.push(chunk);
+  });
+
+  req.on('end', () => {
+    if (aborted) return;
+    const rawBody = Buffer.concat(chunks).toString('utf8');
+    loadPagesFunctionModule(relSegments)
+      .then(mod => {
+        const webHeaders = new Headers();
+        for (const [hk, hv] of Object.entries(req.headers || {})) {
+          if (Array.isArray(hv)) {
+            webHeaders.set(hk, hv.join(', '));
+          } else if (typeof hv === 'string') {
+            webHeaders.set(hk, hv);
+          }
+        }
+        const hasBody = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH';
+        const webRequest = new Request(reqUrl.toString(), {
+          method: req.method,
+          headers: webHeaders,
+          body: hasBody ? rawBody : undefined
+        });
+        return mod[handlerName](webRequest, process.env);
+      })
+      .then(async webRes => {
+        const outHeaders = {};
+        webRes.headers.forEach((v, k) => {
+          outHeaders[k] = v;
+        });
+        const bodyText = await webRes.text();
+        if (!res.headersSent) {
+          res.writeHead(webRes.status, outHeaders);
+          res.end(bodyText);
+        }
+      })
+      .catch(err => {
+        console.error(`[PagesBridge:${handlerName}] Error:`, sanitizeErrorMessage(err && err.message));
+        if (!res.headersSent) {
+          res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ error: 'Internal server error handling request.' }));
+        }
+      });
+  });
 }
 
 function getClientIp(req) {
@@ -1076,7 +1151,7 @@ const server = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Origin, Range, Content-Type, Accept, Authorization');
   res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
 
@@ -1238,57 +1313,31 @@ const server = http.createServer((req, res) => {
   // --- API: GET & POST /api/ai-paper (Signed-In CISCE Auto Test Paper Generator — Full Parity with Pages Function) ---
   if (pathname === '/api/ai-paper' && (req.method === 'GET' || req.method === 'POST')) {
     if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.aiPaper)) return;
+    dispatchPagesFunction(req, res, reqUrl, ['api', 'ai-paper.js'], 'handleAiPaperRequest', 32 * 1024);
+    return;
+  }
 
-    let rawBody = '';
-    let aborted = false;
-    req.on('data', chunk => {
-      rawBody += chunk;
-      if (rawBody.length > 32 * 1024) {
-        aborted = true;
-        res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({ error: 'Request payload is too large.' }));
-        req.destroy();
-      }
-    });
+  // --- API: GET, POST & DELETE /api/ai-evaluate (Signed-In CISCE Handwritten Script Evaluator & Analytics) ---
+  if (pathname === '/api/ai-evaluate' && (req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE')) {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.aiEvaluate)) return;
+    dispatchPagesFunction(req, res, reqUrl, ['api', 'ai-evaluate.js'], 'handleAiEvaluateRequest', Math.floor(7.6 * 1024 * 1024));
+    return;
+  }
 
-    req.on('end', () => {
-      if (aborted) return;
-      loadAiPaperFunctionModule()
-        .then(mod => {
-          const webHeaders = new Headers();
-          for (const [hk, hv] of Object.entries(req.headers || {})) {
-            if (Array.isArray(hv)) {
-              webHeaders.set(hk, hv.join(', '));
-            } else if (typeof hv === 'string') {
-              webHeaders.set(hk, hv);
-            }
-          }
-          const webRequest = new Request(reqUrl.toString(), {
-            method: req.method,
-            headers: webHeaders,
-            body: req.method === 'POST' ? rawBody : undefined
-          });
-          return mod.handleAiPaperRequest(webRequest, process.env);
-        })
-        .then(async webRes => {
-          const outHeaders = {};
-          webRes.headers.forEach((v, k) => {
-            outHeaders[k] = v;
-          });
-          const bodyText = await webRes.text();
-          if (!res.headersSent) {
-            res.writeHead(webRes.status, outHeaders);
-            res.end(bodyText);
-          }
-        })
-        .catch(err => {
-          console.error('[AiPaper] Handler error:', sanitizeErrorMessage(err && err.message));
-          if (!res.headersSent) {
-            res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-            res.end(JSON.stringify({ error: 'Internal server error handling AI paper request.' }));
-          }
-        });
-    });
+  // --- API: GET /api/billing/status, POST /api/billing/create-link, POST /api/billing/webhook ---
+  if (pathname === '/api/billing/status' && req.method === 'GET') {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.billing)) return;
+    dispatchPagesFunction(req, res, reqUrl, ['api', 'billing', 'status.js'], 'handleBillingStatusRequest', 8 * 1024);
+    return;
+  }
+  if (pathname === '/api/billing/create-link' && req.method === 'POST') {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.billing)) return;
+    dispatchPagesFunction(req, res, reqUrl, ['api', 'billing', 'create-link.js'], 'handleBillingCreateLinkRequest', 16 * 1024);
+    return;
+  }
+  if (pathname === '/api/billing/webhook' && req.method === 'POST') {
+    if (!applyRateLimit(req, res, RATE_LIMIT_POLICIES.billing)) return;
+    dispatchPagesFunction(req, res, reqUrl, ['api', 'billing', 'webhook.js'], 'handleBillingWebhookRequest', 256 * 1024);
     return;
   }
 
@@ -1449,6 +1498,8 @@ const server = http.createServer((req, res) => {
     '/prep.html': '/prep.html',
     '/papers': '/papers.html',
     '/papers.html': '/papers.html',
+    '/evaluate': '/evaluate.html',
+    '/evaluate.html': '/evaluate.html',
     '/goals': '/goals.html',
     '/goals.html': '/goals.html',
     '/videos': '/videos.html',

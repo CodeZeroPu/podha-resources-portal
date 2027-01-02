@@ -1994,6 +1994,18 @@ html.reduce-glass .obs-fresh-toggle {
   overflow-wrap: anywhere;
 }
 
+/* Board Starter Pack Card (₹47 One-Time Top-Up) */
+.starter-pack-card {
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.starter-pack-card--highlight {
+  border-color: rgba(20, 184, 166, 0.48) !important;
+  box-shadow:
+    0 0 0 1px rgba(20, 184, 166, 0.20),
+    0 18px 40px -16px rgba(0, 0, 0, 0.85) !important;
+}
+
 /* ==========================================================================
    11. BULLETPROOF A4 PRINT / SAVE AS PDF (ONLY #aiPaperSheet — 2–5 PAGES)
    ========================================================================== */
@@ -2043,6 +2055,7 @@ html.reduce-glass .obs-fresh-toggle {
   .paper-toolbar,
   .paper-recent,
   .paper-lock-card,
+  .starter-pack-card,
   .prep-switcher,
   .paper-solution-controls,
   .wt-tuner-root,
